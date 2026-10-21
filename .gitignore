@@ -28,3 +28,9 @@ Thumbs.db
 
 # Modelos descargados (se gestionan aparte, no se versionan)
 models/
+
+# Backups de claves y archivos sensibles (por nombre)
+*Api Key*
+*api_key*
+*apikey*
+*.bak
