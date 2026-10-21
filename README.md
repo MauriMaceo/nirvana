@@ -11,23 +11,32 @@ Asistente personal de inteligencia artificial para apoyo técnico en:
 
 ## Estado actual
 
-Fase: preparación del entorno y validación de proveedores.
+Fase: núcleo de conversación en construcción.
 
-Verificado y funcionando:
+### Verificado y funcionando
 
-- Sistema base limpio y actualizado.
-- Python 3.13 con entorno virtual aislado.
-- Repositorio Git inicializado con historial.
-- Proveedor local validado (Ollama + Qwen3 1.7B).
-- Proveedor online validado (Groq + Qwen3.8 27B).
+- Sistema base limpio y actualizado (LMDE 7, Debian 13).
+- Python 3.13 con entorno virtual aislado (.venv/).
+- Repositorio Git con historial de commits.
+- Proveedor local: Ollama + Qwen3 1.7B (~15 tok/s).
+- Proveedor online: Groq + Qwen3.8 27B (~70-200 ms).
+- Cliente Groq en Python: src/madison/providers/groq.py.
+- Cliente Ollama en Python: src/madison/providers/ollama.py.
+- Ambos clientes exponen la misma interfaz chat(prompt, model, thinking).
+- Carga de claves desde .env local (ignorado por Git).
 
-No hecho todavía:
+### En construcción
 
-- Módulos de Python para los proveedores.
-- Agente con manipulación de archivos.
-- Interfaz (CLI o gráfica).
-- Voz (STT / TTS).
-- Integración con KiCad.
+- Capa de enrutamiento ask(prompt, provider="auto") en providers/__init__.py.
+  Elige entre Groq y Ollama, con fallback automático si Groq falla.
+
+### Pendiente
+
+- Agente con manipulación de archivos (lectura, escritura, sandbox).
+- Interfaz gráfica (panel izquierdo: chat; panel derecho: controles).
+- Voz: STT y TTS (motor previsto: Piper para TTS, ligero y CPU).
+- Integración con KiCad (esquemáticos y hojas de trabajo).
+- Tests automatizados con pytest.
 
 ## Entorno
 
@@ -43,11 +52,51 @@ No hecho todavía:
 
 | Proveedor | Modelo | Rol | Notas |
 | :--- | :--- | :--- | :--- |
-| Ollama (local) | qwen3:1.7b | Privacidad, offline, respaldo | ~15 tok/s. Razonamiento con think=true/false. |
+| Ollama (local) | qwen3:1.7b | Privacidad, offline, respaldo | ~15 tok/s. thinking=True no es viable en este hardware (>40 s y no completa). |
 | Groq (online) | qwen/qwen3.8-27b | Motor principal de conversación y razonamiento técnico | Latencia ~70-200 ms. reasoning_effort=none para velocidad. |
 
-Estrategia: Groq para el grueso del uso (rapidez, tool calling). Ollama local
-para privacidad, sin internet y como respaldo.
+Estrategia de enrutamiento:
+
+- Groq para el grueso del uso: rapidez, tool calling, cálculos.
+- Ollama local para privacidad, sin internet y como respaldo.
+- La función ask(provider="auto") intenta Groq primero y cae a local si falla.
+
+## Estructura del repositorio
+
+    madison/
+    ├── .env                (local, ignorado por Git)
+    ├── .env.example
+    ├── .gitignore
+    ├── README.md
+    ├── requirements.txt
+    ├── docs/
+    ├── tests/
+    └── src/
+        └── madison/
+            ├── __init__.py
+            ├── providers/
+            │   ├── __init__.py
+            │   ├── groq.py
+            │   └── ollama.py
+            ├── agent/
+            │   └── __init__.py
+            ├── voice/
+            │   └── __init__.py
+            └── ui/
+                └── __init__.py
+
+## Uso rápido
+
+Activar el entorno y probar un proveedor:
+
+    cd ~/madison
+    source .venv/bin/activate
+    PYTHONPATH=src python -m madison.providers.groq "Explica qué es un transistor"
+    PYTHONPATH=src python -m madison.providers.ollama "Explica qué es un diodo"
+
+Una vez exista el enrutamiento:
+
+    PYTHONPATH=src python -c "from madison.providers import ask; print(ask('Hola'))"
 
 ## Portabilidad y reinstalación
 
@@ -71,23 +120,8 @@ archivos locales con permisos 600, fuera del árbol del proyecto:
 
 - Groq: ~/.groq_key
 
-En el código se cargarán desde un archivo .env local (ignorado por Git).
-
-## Estructura del repositorio
-
-    madison/
-    ├── .gitignore
-    ├── .env.example
-    ├── README.md
-    ├── requirements.txt
-    ├── docs/
-    ├── tests/
-    └── src/
-        └── madison/
-            ├── providers/
-            ├── agent/
-            ├── voice/
-            └── ui/
+El código carga la clave desde un archivo .env local (ignorado por Git).
+La plantilla .env.example documenta las variables necesarias.
 
 ## Reglas de desarrollo
 
@@ -96,15 +130,16 @@ En el código se cargarán desde un archivo .env local (ignorado por Git).
 - No guardar claves, tokens ni credenciales en el repositorio.
 - Verificar cada proveedor antes de escribir código que lo use.
 - Avanzar por etapas, comprobando cada una antes de la siguiente.
+- El thinking local (Qwen3 1.7B) no se usa: es demasiado lento en este hardware.
 
 ## Próximos pasos
 
-1. Implementar src/madison/providers/groq.py y probarlo desde consola.
-2. Integrar Ollama local en el código.
-3. Construir el bucle del agente y sus herramientas de archivo.
-4. Interfaz de consola y luego gráfica.
-5. Voz (STT/TTS).
-6. Integración con KiCad.
+1. Terminar y probar la capa de enrutamiento ask().
+2. Agente mínimo con herramienta leer_archivo() y sandbox.
+3. Herramientas de escritura con confirmación humana.
+4. Interfaz gráfica (Tkinter).
+5. Voz: TTS con Piper y STT ligero.
+6. Integración con KiCad mediante servidor MCP.
 
 ## Licencia
 
