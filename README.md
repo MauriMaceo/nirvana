@@ -1,6 +1,3 @@
-cd ~/madison
-
-cat > README.md << 'EOF'
 # Madison
 
 Asistente personal de inteligencia artificial para apoyo técnico en:
@@ -14,9 +11,9 @@ Asistente personal de inteligencia artificial para apoyo técnico en:
 
 ## Estado actual
 
-**Fase:** preparación del entorno y validación de proveedores.
+Fase: preparación del entorno y validación de proveedores.
 
-Lo que está verificado y funcionando:
+Verificado y funcionando:
 
 - Sistema base limpio y actualizado.
 - Python 3.13 con entorno virtual aislado.
@@ -24,9 +21,8 @@ Lo que está verificado y funcionando:
 - Proveedor local validado (Ollama + Qwen3 1.7B).
 - Proveedor online validado (Groq + Qwen3.8 27B).
 
-Lo que **no** está hecho todavía:
+No hecho todavía:
 
-- Estructura de código del proyecto.
 - Módulos de Python para los proveedores.
 - Agente con manipulación de archivos.
 - Interfaz (CLI o gráfica).
@@ -35,35 +31,81 @@ Lo que **no** está hecho todavía:
 
 ## Entorno
 
-- **Sistema:** LMDE 7 (gigi), base Debian 13 (trixie).
-- **Arquitectura:** x86_64.
-- **Hardware:** Dell Inspiron 5493, Intel Core i3-1005G1 (2 núcleos / 4 hilos),
+- Sistema: LMDE 7 (gigi), base Debian 13 (trixie).
+- Arquitectura: x86_64.
+- Hardware: Dell Inspiron 5493, Intel Core i3-1005G1 (2 núcleos / 4 hilos),
   ~7.4 GiB de RAM utilizables (ampliación a 16 GB prevista).
-- **Disco:** 226 GB, amplio espacio libre.
-- **Python:** 3.13.5 (entorno virtual en `.venv/`, no se usa el Python del sistema
-  para dependencias del proyecto).
-- **Git:** 2.47.3, rama principal `main`.
+- Disco: 226 GB, amplio espacio libre.
+- Python: 3.13.5 (entorno virtual en .venv/).
+- Git: 2.47.3, rama principal main.
 
 ## Proveedores de conversación
 
 | Proveedor | Modelo | Rol | Notas |
 | :--- | :--- | :--- | :--- |
-| **Ollama (local)** | `qwen3:1.7b` | Privacidad, offline, respaldo | ~15 tok/s en este hardware. Razonamiento controlable con `think=true/false`. |
-| **Groq (online)** | `qwen/qwen3.8-27b` | Motor principal de conversación y razonamiento técnico | Latencia ~70–200 ms. `reasoning_effort: "none"` para velocidad, valor por defecto para profundidad. |
+| Ollama (local) | qwen3:1.7b | Privacidad, offline, respaldo | ~15 tok/s. Razonamiento con think=true/false. |
+| Groq (online) | qwen/qwen3.8-27b | Motor principal de conversación y razonamiento técnico | Latencia ~70-200 ms. reasoning_effort=none para velocidad. |
 
-La estrategia es enrutar cada tarea al proveedor adecuado:
-
-- **Groq** para el grueso del uso: respuestas rápidas, consultas técnicas,
-  generación de código y tool calling fiable.
-- **Ollama local** para privacidad, funcionamiento sin internet y como respaldo
-  cuando Groq no esté disponible o se alcance la cuota.
+Estrategia: Groq para el grueso del uso (rapidez, tool calling). Ollama local
+para privacidad, sin internet y como respaldo.
 
 ## Portabilidad y reinstalación
 
-Este proyecto está pensado para reinstalarse en otra computadora.
+Dependencias del sistema:
 
-### Dependencias del sistema (Debian/Ubuntu)
+    sudo apt update
+    sudo apt install -y git python3.13-venv
 
-```bash
-sudo apt update
-sudo apt install -y git python3.13-venv
+Dependencias de Python:
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+
+Modelos locales:
+
+    ollama pull qwen3:1.7b
+
+Claves API: no se guardan en el repositorio. Cada máquina las tiene en
+archivos locales con permisos 600, fuera del árbol del proyecto:
+
+- Groq: ~/.groq_key
+
+En el código se cargarán desde un archivo .env local (ignorado por Git).
+
+## Estructura del repositorio
+
+    madison/
+    ├── .gitignore
+    ├── .env.example
+    ├── README.md
+    ├── requirements.txt
+    ├── docs/
+    ├── tests/
+    └── src/
+        └── madison/
+            ├── providers/
+            ├── agent/
+            ├── voice/
+            └── ui/
+
+## Reglas de desarrollo
+
+- No instalar paquetes de Python fuera del entorno virtual.
+- No usar sudo pip.
+- No guardar claves, tokens ni credenciales en el repositorio.
+- Verificar cada proveedor antes de escribir código que lo use.
+- Avanzar por etapas, comprobando cada una antes de la siguiente.
+
+## Próximos pasos
+
+1. Implementar src/madison/providers/groq.py y probarlo desde consola.
+2. Integrar Ollama local en el código.
+3. Construir el bucle del agente y sus herramientas de archivo.
+4. Interfaz de consola y luego gráfica.
+5. Voz (STT/TTS).
+6. Integración con KiCad.
+
+## Licencia
+
+Pendiente de definir.
