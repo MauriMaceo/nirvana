@@ -38,7 +38,7 @@ def chat(
     prompt: str,
     model: str = DEFAULT_MODEL,
     thinking: bool = False,
-    max_tokens: int = 1024,
+    max_tokens: int = 500,
 ) -> str:
     """Envía un prompt y devuelve la respuesta como texto.
 
