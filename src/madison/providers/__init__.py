@@ -12,52 +12,45 @@ from . import ollama as _ollama
 
 
 def ask(
-    prompt: str,
+    prompt: str | None = None,
+    messages: list[dict] | None = None,
     provider: str = "auto",
     thinking: bool = False,
 ) -> str:
-    """Envía un prompt al proveedor indicado y devuelve la respuesta.
+    """Envía un prompt o un historial de mensajes al proveedor indicado.
 
     Args:
-        prompt: texto del usuario.
-        provider:
-            "groq"  -> solo Groq (Qwen3.8 27B online).
-            "local" -> solo Ollama (Qwen3 1.7B local).
-            "auto"  -> intenta Groq; si falla, cae a local.
-        thinking: solo tiene efecto en Groq. En local se fuerza a False
-                  porque Qwen3 1.7B no completa el razonamiento en tiempo
-                  razonable en este hardware.
+        prompt: texto del usuario (atajo para un solo mensaje).
+        messages: lista de mensajes en formato OpenAI. Si se pasa,
+                  tiene prioridad sobre `prompt`.
+        provider: "groq", "local" o "auto".
+        thinking: solo efecto en Groq. En local se fuerza a False.
 
     Returns:
         La respuesta del modelo como string.
-
-    Raises:
-        ValueError: si provider no es uno de los valores permitidos.
     """
+    if messages is None:
+        if prompt is None:
+            raise ValueError("Debes pasar 'prompt' o 'messages'")
+        messages = [{"role": "user", "content": prompt}]
+
     if provider == "groq":
-        return _groq.chat(prompt, thinking=thinking)
+        return _groq.chat(messages=messages, thinking=thinking)
 
     if provider == "local":
-        return _ollama.chat(prompt, thinking=False)
+        return _ollama.chat(messages=messages, thinking=False)
 
     if provider == "auto":
         try:
-            return _groq.chat(prompt, thinking=thinking)
+            return _groq.chat(messages=messages, thinking=thinking)
         except Exception as e:
             print(
                 f"[aviso] Groq fallo ({type(e).__name__}: {e}). "
                 f"Usando modelo local."
             )
-            return _ollama.chat(prompt, thinking=False)
+            return _ollama.chat(messages=messages, thinking=False)
 
     raise ValueError(
         f"Proveedor desconocido: {provider!r}. "
         "Usa 'groq', 'local' o 'auto'."
     )
-
-
-if __name__ == "__main__":
-    import sys
-
-    pregunta = " ".join(sys.argv[1:]) or "Explica en una frase qué es un transistor"
-    print(ask(pregunta))

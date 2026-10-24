@@ -35,28 +35,35 @@ def _get_client() -> Groq:
 
 
 def chat(
-    prompt: str,
+    prompt: str | None = None,
+    messages: list[dict] | None = None,
     model: str = DEFAULT_MODEL,
     thinking: bool = False,
     max_tokens: int = 500,
 ) -> str:
-    """Envía un prompt y devuelve la respuesta como texto.
+    """Envía un prompt o una lista de mensajes y devuelve la respuesta.
 
     Args:
-        prompt: texto del usuario.
+        prompt: texto del usuario (atajo para un solo mensaje).
+        messages: lista de mensajes en formato OpenAI. Si se pasa,
+                  tiene prioridad sobre `prompt`.
         model: identificador del modelo en Groq.
         thinking: si True, deja que el modelo razone (más lento).
-                  si False, añade reasoning_effort="none" (más rápido).
         max_tokens: límite de tokens de la respuesta.
 
     Returns:
         La respuesta del modelo como string.
     """
+    if messages is None:
+        if prompt is None:
+            raise ValueError("Debes pasar 'prompt' o 'messages'")
+        messages = [{"role": "user", "content": prompt}]
+
     client = _get_client()
 
     kwargs = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": messages,
         "max_tokens": max_tokens,
     }
     if not thinking:

@@ -27,27 +27,50 @@ def _get_client() -> Client:
 
 
 def chat(
-    prompt: str,
+    prompt: str | None = None,
+    messages: list[dict] | None = None,
     model: str = DEFAULT_MODEL,
     thinking: bool = False,
     max_tokens: int = 1024,
 ) -> str:
-    """Envía un prompt al modelo local y devuelve la respuesta."""
+    """Envía un prompt o una lista de mensajes al modelo local.
+
+    Args:
+        prompt: texto del usuario (atajo para un solo mensaje).
+        messages: lista de mensajes en formato OpenAI. Si se pasa,
+                  tiene prioridad sobre `prompt`.
+        model: identificador del modelo en Ollama.
+        thinking: si True, activa el razonamiento (no viable en este HW).
+        max_tokens: límite de tokens de la respuesta.
+
+    Returns:
+        La respuesta del modelo como string.
+    """
+    if messages is None:
+        if prompt is None:
+            raise ValueError("Debes pasar 'prompt' o 'messages'")
+        messages = [{"role": "user", "content": prompt}]
+
     client = _get_client()
 
     try:
         response = client.chat(
             model=model,
-            messages=[{"role": "user", "content": prompt}],
+            messages=messages,
             think=thinking,
             options={"num_predict": max_tokens},
         )
     except TypeError:
         # Fallback para versiones sin soporte nativo de `think`.
-        prompt_final = prompt if thinking else f"/no_think {prompt}"
+        if not thinking:
+            messages = [dict(m) for m in messages]
+            for m in reversed(messages):
+                if m.get("role") == "user":
+                    m["content"] = f"/no_think {m['content']}"
+                    break
         response = client.chat(
             model=model,
-            messages=[{"role": "user", "content": prompt_final}],
+            messages=messages,
             options={"num_predict": max_tokens},
         )
 
