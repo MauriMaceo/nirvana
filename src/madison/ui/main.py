@@ -52,6 +52,7 @@ class MadisonApp:
 
         self.en_proceso = False
         self.ultima_respuesta = ""
+        self.historial: list[dict] = []
 
     def _añadir_texto(self, texto: str) -> None:
         self.respuesta.config(state=tk.NORMAL)
@@ -69,6 +70,7 @@ class MadisonApp:
         proveedor = self.proveedor.get()
         self.entrada.delete(0, tk.END)
         self._añadir_texto(f"\nTú: {prompt}\n")
+        self.historial.append({"role": "user", "content": prompt})
 
         self.en_proceso = True
         self.boton.config(state=tk.DISABLED)
@@ -83,13 +85,14 @@ class MadisonApp:
 
     def _consultar_en_hilo(self, prompt: str, proveedor: str) -> None:
         try:
-            respuesta = ask(prompt, provider=proveedor)
+            respuesta = ask(messages=self.historial, provider=proveedor)
             self.root.after(0, self._mostrar_respuesta, respuesta)
         except Exception as e:
             self.root.after(0, self._mostrar_error, e)
 
     def _mostrar_respuesta(self, respuesta: str) -> None:
         self.ultima_respuesta = respuesta
+        self.historial.append({"role": "assistant", "content": respuesta})
         self._añadir_texto(f"Madison: {respuesta}\n")
         self._finalizar()
 

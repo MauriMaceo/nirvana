@@ -16,16 +16,37 @@ MAX_RONDAS = 4
 MAX_TOKENS_RESPUESTA = 500  # límite por llamada para no exceder el OTPM de Groq
 
 
-def run(prompt: str, max_rondas: int = MAX_RONDAS) -> str:
-    """Ejecuta el bucle del agente y devuelve la respuesta final."""
+def run(
+    prompt: str | None = None,
+    messages: list[dict] | None = None,
+    max_rondas: int = MAX_RONDAS,
+) -> str:
+    """Ejecuta el bucle del agente y devuelve la respuesta final.
+
+    Args:
+        prompt: texto del usuario (atajo para un solo mensaje).
+        messages: historial en formato OpenAI. Si se pasa, tiene
+                  prioridad sobre `prompt`. El historial se respeta
+                  pero NO se modifica (se trabaja sobre una copia).
+        max_rondas: límite de iteraciones del bucle.
+
+    Returns:
+        Respuesta final del modelo como texto.
+    """
+    if messages is None:
+        if prompt is None:
+            raise ValueError("Debes pasar 'prompt' o 'messages'")
+        messages = [{"role": "user", "content": prompt}]
+    else:
+        messages = [dict(m) for m in messages]
+
     client = _get_client()
-    mensajes: list[dict] = [{"role": "user", "content": prompt}]
     schemas = _tools.schemas()
 
     for ronda in range(1, max_rondas + 1):
         resp = client.chat.completions.create(
             model=DEFAULT_MODEL,
-            messages=mensajes,
+            messages=messages,
             tools=schemas,
             tool_choice="auto",
             reasoning_effort="none",
@@ -36,7 +57,7 @@ def run(prompt: str, max_rondas: int = MAX_RONDAS) -> str:
         if not getattr(msg, "tool_calls", None):
             return msg.content or ""
 
-        mensajes.append({
+        messages.append({
             "role": "assistant",
             "content": msg.content or "",
             "tool_calls": [
@@ -60,7 +81,7 @@ def run(prompt: str, max_rondas: int = MAX_RONDAS) -> str:
                 args = {}
             resultado = _tools.ejecutar(nombre, args)
             print(f"[ronda {ronda}] {nombre}({args}) -> {str(resultado)[:80]!r}")
-            mensajes.append({
+            messages.append({
                 "role": "tool",
                 "tool_call_id": tc.id,
                 "content": str(resultado),
