@@ -439,3 +439,41 @@ Orden sugerido, cada hito funcional y commiteable:
 ## 14. Licencia
 
 Pendiente de definir.
+
+## 15. Hito futuro: voz condicional (hablar solo cuando hablas)
+
+Requisito del usuario: Madison debe hablar solo cuando la entrada
+proviene de voz. Si la entrada es texto, responde solo en la bandeja
+de texto.
+
+### Lógica
+
+- Entrada por botón 🎤 (voz) → transcribir con STT → `ask()` → `hablar(respuesta)`.
+- Entrada por Enter/Enviar (texto) → `ask()` → solo texto en la UI.
+- Botón 🔊 sigue siendo manual, para forzar TTS sobre una respuesta de texto.
+
+### Piezas necesarias
+
+1. **STT local.** Motores viables en este hardware:
+   - Vosk (small-es, ~50 MB, ~200 MB RAM, muy rápido, calidad aceptable).
+   - whisper.cpp (small, ~500 MB, 3-8 s por frase, mejor calidad).
+   - faster-whisper (small, 1-2 GB RAM, 1-3 s, excelente; reservado para 16 GB).
+2. **Captura de micrófono.** `sounddevice` + VAD (detección de silencio
+   para parar la grabación automáticamente). Alternativa: botón pulsar
+   para empezar / pulsar para parar.
+3. **Integración en UI.** Botón 🎤 junto a Enviar. Hilo separado para
+   no bloquear. Bandera `modo_voz` por mensaje.
+4. **TTS condicional.** En `_mostrar_respuesta`: `if modo_voz: hablar(respuesta)`.
+
+### Estimación
+
+1-2 sesiones de 1 hora. La captura de audio y el VAD son la parte con
+más sorpresas (permisos, dispositivos, ruido de fondo).
+
+### Orden recomendado
+
+1. Historial de conversación (30 min).
+2. Panel derecho completo (20 min).
+3. STT con botón 🎤 (1-2 sesiones).
+4. TTS condicional (5 min, una vez exista STT).
+5. Piper como motor de speech-dispatcher (30 min).
