@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Madison
+GenericName=Asistente de IA
+Comment=Asistente personal de inteligencia artificial
+Exec=/home/mauri/.local/bin/madison
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;Development;
+Keywords=IA;AI;asistente;madison;
+StartupNotify=true
