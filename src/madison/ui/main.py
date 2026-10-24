@@ -11,6 +11,11 @@ from ..providers import ask
 from ..voice.tts import hablar
 
 
+# Máximo de mensajes a mantener en el historial (10 pares usuario/asistente).
+# Al excederse, se descartan los más antiguos.
+MAX_HISTORIAL_MENSAJES = 20
+
+
 class MadisonApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -60,6 +65,19 @@ class MadisonApp:
         self.respuesta.see(tk.END)
         self.respuesta.config(state=tk.DISABLED)
 
+    def _trim_historial(self) -> None:
+        """Recorta el historial para no agotar la cuota de Groq.
+
+        Mantiene los últimos MAX_HISTORIAL_MENSAJES mensajes. Se asegura
+        de que el primero sea 'user', para no empezar con una respuesta
+        del asistente huérfana.
+        """
+        if len(self.historial) <= MAX_HISTORIAL_MENSAJES:
+            return
+        self.historial = self.historial[-MAX_HISTORIAL_MENSAJES:]
+        while self.historial and self.historial[0]["role"] != "user":
+            self.historial.pop(0)
+
     def enviar(self) -> None:
         if self.en_proceso:
             return
@@ -93,6 +111,7 @@ class MadisonApp:
     def _mostrar_respuesta(self, respuesta: str) -> None:
         self.ultima_respuesta = respuesta
         self.historial.append({"role": "assistant", "content": respuesta})
+        self._trim_historial()
         self._añadir_texto(f"Madison: {respuesta}\n")
         self._finalizar()
 
@@ -124,3 +143,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+EOF
