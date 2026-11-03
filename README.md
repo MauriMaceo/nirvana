@@ -477,3 +477,17 @@ más sorpresas (permisos, dispositivos, ruido de fondo).
 3. STT con botón 🎤 (1-2 sesiones).
 4. TTS condicional (5 min, una vez exista STT).
 5. Piper como motor de speech-dispatcher (30 min).
+
+### Voz TTS: Daniela (Piper, es_AR)
+
+Madison usa Piper con la voz `es_AR-daniela-high` y prosodia ajustada
+(length_scale=1.1, noise_scale=0.5, noise_w=0.9). La carpeta `voices/`
+está en `.gitignore` (pesa ~109 MB). Para descargarla en una máquina nueva:
+
+    mkdir -p ~/madison/voices
+    cd ~/madison/voices
+    wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx" -O es_AR-daniela-high.onnx
+    wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx.json" -O es_AR-daniela-high.onnx.json
+
+Si Piper no está disponible o la voz no existe, `tts.py` cae
+automáticamente a `spd-say` (espeak-ng).
