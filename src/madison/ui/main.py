@@ -1,9 +1,10 @@
 """Interfaz gráfica de Madison con PyGObject (GTK3).
 
-Cambios de esta versión:
-- Botón de sonido reemplazado por icono de micrófono (STT pendiente hito #8).
-- Botón de configuración con engrane centrado (preferences-system-symbolic).
-- Iconos centrados con set_relief(NONE) y set_always_show_image(True).
+Incluye:
+- Chat con Markdown, ecuaciones y matrices.
+- Botón de micrófono con STT (Vosk) y VAD.
+- Voz condicional: si entrada por 🎤 → responde por audio.
+- Botón de configuración con engrane Unicode.
 """
 
 from __future__ import annotations
@@ -59,9 +60,12 @@ class MadisonApp(Gtk.Window):
         self.historial: list[dict] = []
         self.ultima_respuesta = ""
         self.en_proceso = False
+        self.grabando = False
         self._config_win = None
         self._config_swatches: dict[str, Gtk.Button] = {}
         self._provider_popover: Gtk.Popover | None = None
+        # Instancia STT perezosa (se inicializa al primer uso)
+        self._stt = None
 
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(
@@ -140,7 +144,6 @@ class MadisonApp(Gtk.Window):
         bottom_box.set_margin_top(4)
         bottom_box.set_margin_bottom(4)
 
-        # Provider
         self.provider_btn = Gtk.Button(label=self.current_provider_label)
         self.provider_btn.set_size_request(120, ELEMENT_HEIGHT)
         self.provider_btn.get_style_context().add_class("provider-btn")
@@ -148,7 +151,6 @@ class MadisonApp(Gtk.Window):
         self.provider_btn.connect("clicked", self._toggle_provider_popover)
         bottom_box.pack_start(self.provider_btn, False, False, 0)
 
-        # Entry
         self.entry = Gtk.Entry()
         self.entry.set_hexpand(True)
         self.entry.set_size_request(-1, ELEMENT_HEIGHT)
@@ -156,29 +158,27 @@ class MadisonApp(Gtk.Window):
         self.entry.get_style_context().add_class("rounded-entry")
         bottom_box.pack_start(self.entry, True, True, 0)
 
-        # Enviar
         self.btn_send = Gtk.Button(label="Enviar")
         self.btn_send.set_size_request(-1, ELEMENT_HEIGHT)
         self.btn_send.get_style_context().add_class("accent")
         self.btn_send.connect("clicked", self.on_send)
         bottom_box.pack_start(self.btn_send, False, False, 0)
 
-        # Micrófono (reemplaza al de sonido)
         self.btn_mic = self._icon_button(
-            "audio-input-microphone-symbolic", "Micrófono",
-            "Grabar pregunta por voz (STT pendiente: hito #8)",
+            "audio-input-microphone-symbolic", "🎤",
+            "Grabar pregunta por voz",
         )
         self.btn_mic.set_size_request(ELEMENT_HEIGHT, ELEMENT_HEIGHT)
         self.btn_mic.get_style_context().add_class("icon-btn")
         self.btn_mic.connect("clicked", self.on_mic)
         bottom_box.pack_start(self.btn_mic, False, False, 0)
 
-        # Configuración (engrane centrado)
-        self.btn_config = self._icon_button(
-            "preferences-system-symbolic", "Config", "Configuración",
-        )
+        self.btn_config = Gtk.Button(label="⚙")
+        self.btn_config.set_relief(Gtk.ReliefStyle.NONE)
         self.btn_config.set_size_request(ELEMENT_HEIGHT, ELEMENT_HEIGHT)
         self.btn_config.get_style_context().add_class("icon-btn")
+        self.btn_config.get_style_context().add_class("gear-char")
+        self.btn_config.set_tooltip_text("Configuración")
         self.btn_config.connect("clicked", self._abrir_configuracion)
         bottom_box.pack_start(self.btn_config, False, False, 0)
 
@@ -187,10 +187,10 @@ class MadisonApp(Gtk.Window):
         self._recargar_css()
 
     def _icon_button(self, icon_name: str, fallback: str, tooltip: str) -> Gtk.Button:
-        """Crea un botón solo-icono, plano y bien centrado."""
         btn = Gtk.Button()
         btn.set_relief(Gtk.ReliefStyle.NONE)
-        if Gtk.IconTheme.get_default().has_icon(icon_name):
+        theme = Gtk.IconTheme.get_default()
+        if theme.has_icon(icon_name):
             img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
             btn.set_image(img)
             btn.set_always_show_image(True)
@@ -411,8 +411,9 @@ class MadisonApp(Gtk.Window):
         button.icon-btn:disabled {{
             background-color: #cccccc;
         }}
-        button.icon-btn > image {{
-            margin: 0;
+        button.gear-char {{
+            font-size: 20px;
+            font-weight: normal;
             padding: 0;
         }}
         entry.rounded-entry {{
@@ -471,40 +472,47 @@ class MadisonApp(Gtk.Window):
         """
         self.css.load_from_data(css.encode("utf-8"))
 
-    # --- Chat ---
+    # --- Envío de texto ---
     def on_send(self, widget) -> None:
-        if self.en_proceso:
+        if self.en_proceso or self.grabando:
             return
         prompt = self.entry.get_text().strip()
         if not prompt:
             return
-
-        provider = self.current_provider
         self.entry.set_text("")
+        self._enviar_prompt(prompt, modo_voz=False)
 
-        self._append(f"Tú: {prompt}\n", self.tag_user)
+    def _enviar_prompt(self, prompt: str, modo_voz: bool) -> None:
+        if self.en_proceso:
+            return
+        provider = self.current_provider
+        prefijo = "🎤 Tú:" if modo_voz else "Tú:"
+        self._append(f"{prefijo} {prompt}\n", self.tag_user)
         self._append("─" * 60 + "\n", self.tag_separator)
         self.historial.append({"role": "user", "content": prompt})
 
         self.en_proceso = True
         self.btn_send.set_sensitive(False)
+        self.btn_mic.set_sensitive(False)
         self.status.set_markup("<i>Pensando...</i>")
 
         threading.Thread(
-            target=self._consultar, args=(provider,), daemon=True,
+            target=self._consultar,
+            args=(provider, modo_voz),
+            daemon=True,
         ).start()
 
-    def _consultar(self, provider: str) -> None:
+    def _consultar(self, provider: str, modo_voz: bool) -> None:
         try:
             if provider == "agente":
                 respuesta = run_agent(messages=self.historial)
             else:
                 respuesta = ask(messages=self.historial, provider=provider)
-            GLib.idle_add(self._mostrar_respuesta, respuesta)
+            GLib.idle_add(self._mostrar_respuesta, respuesta, modo_voz)
         except Exception as e:
             GLib.idle_add(self._mostrar_error, e)
 
-    def _mostrar_respuesta(self, respuesta: str) -> None:
+    def _mostrar_respuesta(self, respuesta: str, modo_voz: bool = False) -> None:
         self.ultima_respuesta = respuesta
         self.historial.append({"role": "assistant", "content": respuesta})
         self._trim_historial()
@@ -512,6 +520,12 @@ class MadisonApp(Gtk.Window):
         self._append_markdown(respuesta, self.tag_assistant)
         self._append("\n\n", self.tag_assistant)
         self._finalizar()
+        # Voz condicional: solo si la entrada fue por micrófono
+        if modo_voz:
+            try:
+                hablar(respuesta, esperar=False)
+            except Exception:
+                pass
 
     def _mostrar_error(self, e: Exception) -> None:
         self._append(f"[Error] {type(e).__name__}: {e}\n\n", self.tag_assistant)
@@ -520,8 +534,58 @@ class MadisonApp(Gtk.Window):
     def _finalizar(self) -> None:
         self.en_proceso = False
         self.btn_send.set_sensitive(True)
+        self.btn_mic.set_sensitive(True)
         self.status.set_markup("<i></i>")
 
+    # --- Micrófono / STT ---
+    def on_mic(self, widget) -> None:
+        if self.en_proceso or self.grabando:
+            return
+        self.grabando = True
+        self.btn_mic.set_sensitive(False)
+        self.btn_send.set_sensitive(False)
+        self.status.set_markup("<i>🎤 Escuchando... habla ahora</i>")
+
+        threading.Thread(target=self._grabar_y_transcribir, daemon=True).start()
+
+    def _grabar_y_transcribir(self) -> None:
+        try:
+            if self._stt is None:
+                from ..voice.stt import STT
+                self._stt = STT()
+            texto = self._stt.escuchar(
+                on_parcial=lambda t: GLib.idle_add(self._on_parcial, t),
+            )
+            GLib.idle_add(self._on_transcripcion, texto)
+        except Exception as e:
+            GLib.idle_add(self._on_stt_error, e)
+
+    def _on_parcial(self, texto: str) -> None:
+        # Mostrar en la barra de estado el texto parcial mientras se habla.
+        if texto:
+            self.status.set_markup(f"<i>🎤 {texto}</i>")
+
+    def _on_transcripcion(self, texto: str) -> None:
+        self.grabando = False
+        self.btn_mic.set_sensitive(True)
+        self.btn_send.set_sensitive(True)
+        self.status.set_markup("<i></i>")
+        if not texto.strip():
+            self._append(
+                "🎤 [Sistema] No se detectó voz. Intenta de nuevo.\n\n",
+                self.tag_assistant,
+            )
+            return
+        self._enviar_prompt(texto, modo_voz=True)
+
+    def _on_stt_error(self, e: Exception) -> None:
+        self.grabando = False
+        self.btn_mic.set_sensitive(True)
+        self.btn_send.set_sensitive(True)
+        self.status.set_markup("<i></i>")
+        self._append(f"[STT] {type(e).__name__}: {e}\n\n", self.tag_assistant)
+
+    # --- Render ---
     def _append(self, text: str, tag) -> None:
         self.buffer.insert_with_tags(self.buffer.get_end_iter(), text, tag)
         GLib.idle_add(self._scroll_to_end)
@@ -595,29 +659,6 @@ class MadisonApp(Gtk.Window):
         self.historial = self.historial[-MAX_HISTORIAL_MENSAJES:]
         while self.historial and self.historial[0]["role"] != "user":
             self.historial.pop(0)
-
-    # --- Micrófono (placeholder hasta implementar STT) ---
-    def on_mic(self, widget) -> None:
-        """Placeholder del micrófono. STT pendiente (hito #8)."""
-        self._append(
-            "🎤 [Sistema] El botón de micrófono está listo, pero el "
-            "reconocimiento de voz (STT) aún no está implementado.\n"
-            "   • Requiere Vosk o whisper.cpp + sounddevice + VAD.\n"
-            "   • Es el hito #8 del roadmap (1-2 sesiones).\n"
-            "   • Mientras tanto, escribe tu pregunta en el cuadro de texto.\n"
-            "   • Para probar el TTS manualmente desde consola:\n"
-            "     PYTHONPATH=src python -m madison.voice.tts \"texto\"\n\n",
-            self.tag_assistant,
-        )
-
-    # --- TTS manual (no conectado a ningún botón, útil para futuro STT) ---
-    def on_speak(self) -> None:
-        if not self.ultima_respuesta:
-            return
-        try:
-            hablar(self.ultima_respuesta, esperar=False)
-        except RuntimeError as e:
-            self._append(f"[TTS] {e}\n\n", self.tag_assistant)
 
 
 def main() -> None:
