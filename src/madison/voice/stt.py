@@ -3,15 +3,14 @@
 Captura audio del micrófono en tiempo real y transcribe con Vosk.
 Detecta el final del habla usando el propio Vosk como VAD:
 
-- Si en 3 s no se detecta texto parcial, se asume "no habló" y se para.
-- Si ya se detectó texto, se espera 1.5 s de silencio para parar.
+- Si en 2.5 s no se detecta texto parcial, se asume "no habló" y se para.
+- Si ya se detectó texto, se espera 1.0 s de silencio para parar.
 - Timeout máximo de 30 s para evitar bucles con ruido de fondo.
 
-Uso típico desde la UI:
-
-    from madison.voice.stt import STT
-    stt = STT()
-    texto = stt.escuchar(on_parcial=lambda t: print(t))
+Optimización de latencia (v2):
+- CHUNK_SIZE reducido a 2000 (0.125 s) para mayor responsividad del parcial.
+- SILENCIO_MAX_SEG reducido a 1.0 s (antes 1.5).
+- SILENCIO_INICIAL_SEG reducido a 2.5 s (antes 3.0).
 """
 
 from __future__ import annotations
@@ -29,9 +28,9 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _MODEL_PATH = _PROJECT_ROOT / "models" / "vosk-model-small-es-0.42"
 
 SAMPLE_RATE = 16000
-CHUNK_SIZE = 4000            # 0.25 s a 16 kHz
-SILENCIO_MAX_SEG = 1.5       # silencio tras hablar para parar
-SILENCIO_INICIAL_SEG = 3.0   # tiempo sin hablar para abortar
+CHUNK_SIZE = 2000            # 0.125 s a 16 kHz (antes 4000 = 0.25 s)
+SILENCIO_MAX_SEG = 1.0       # silencio tras hablar para parar (antes 1.5)
+SILENCIO_INICIAL_SEG = 2.5   # tiempo sin hablar para abortar (antes 3.0)
 TIEMPO_MAX_SEG = 30.0        # timeout total
 
 
@@ -92,7 +91,7 @@ class STT:
                     break
 
                 try:
-                    data = cola.get(timeout=0.3)
+                    data = cola.get(timeout=0.15)
                 except queue.Empty:
                     # Sin datos nuevos: revisar condiciones de parada.
                     if not ha_hablado:
