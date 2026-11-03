@@ -13,7 +13,7 @@ from . import tools as _tools
 
 
 MAX_RONDAS = 4
-MAX_TOKENS_RESPUESTA = 500  # límite por llamada para no exceder el OTPM de Groq
+MAX_TOKENS_RESPUESTA = 1000  # límite por llamada para no exceder el OTPM de Groq
 
 
 def run(
@@ -55,7 +55,12 @@ def run(
         msg = resp.choices[0].message
 
         if not getattr(msg, "tool_calls", None):
-            return msg.content or ""
+            texto = msg.content or ""
+            if resp.choices[0].finish_reason == "length":
+                texto += (
+            "\n\n[⚠️ Respuesta cortada por el límite de tokens. "
+            "Pide 'continúa' para seguir.]")
+            return textot or ""
 
         messages.append({
             "role": "assistant",
