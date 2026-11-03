@@ -1,4 +1,10 @@
-"""Interfaz gráfica de Madison con PyGObject (GTK3)."""
+"""Interfaz gráfica de Madison con PyGObject (GTK3).
+
+Cambios de esta versión:
+- Botón de sonido reemplazado por icono de micrófono (STT pendiente hito #8).
+- Botón de configuración con engrane centrado (preferences-system-symbolic).
+- Iconos centrados con set_relief(NONE) y set_always_show_image(True).
+"""
 
 from __future__ import annotations
 
@@ -19,16 +25,8 @@ from .latex import latex_a_unicode, contiene_latex
 MAX_HISTORIAL_MENSAJES = 20
 
 TEMAS = {
-    "morado": {
-        "primario": "#9c27b0",
-        "fondo": "#dcc4e8",
-        "hover": "#4a148c",
-    },
-    "pinky": {
-        "primario": "#d63384",
-        "fondo": "#f5c2d5",
-        "hover": "#880e4f",
-    },
+    "morado": {"primario": "#9c27b0", "fondo": "#dcc4e8", "hover": "#4a148c"},
+    "pinky":  {"primario": "#d63384", "fondo": "#f5c2d5", "hover": "#880e4f"},
 }
 
 PROVIDER_OPTIONS = [
@@ -54,7 +52,6 @@ class MadisonApp(Gtk.Window):
         super().__init__(title="Madison")
         self.set_default_size(900, 700)
 
-        # Estado
         self.accent = "morado"
         self.zoom = 1.0
         self.current_provider = "agente"
@@ -73,7 +70,6 @@ class MadisonApp(Gtk.Window):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
 
-        # --- Layout principal ---
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         main_box.set_margin_top(14)
         main_box.set_margin_bottom(14)
@@ -82,7 +78,6 @@ class MadisonApp(Gtk.Window):
         main_box.get_style_context().add_class("main-bg")
         self.add(main_box)
 
-        # --- Tarjeta del chat ---
         chat_card = Gtk.Box()
         chat_card.get_style_context().add_class("card")
 
@@ -135,19 +130,17 @@ class MadisonApp(Gtk.Window):
         chat_card.pack_start(scrolled, True, True, 10)
         main_box.pack_start(chat_card, True, True, 0)
 
-        # --- Estado ---
         self.status = Gtk.Label(label="")
         self.status.set_halign(Gtk.Align.START)
         self.status.set_margin_start(6)
         self.status.get_style_context().add_class("status-label")
         main_box.pack_start(self.status, False, False, 0)
 
-        # --- Fila de controles (sin card wrapper, elementos independientes) ---
         bottom_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         bottom_box.set_margin_top(4)
         bottom_box.set_margin_bottom(4)
 
-        # Provider button (abre popover)
+        # Provider
         self.provider_btn = Gtk.Button(label=self.current_provider_label)
         self.provider_btn.set_size_request(120, ELEMENT_HEIGHT)
         self.provider_btn.get_style_context().add_class("provider-btn")
@@ -163,28 +156,28 @@ class MadisonApp(Gtk.Window):
         self.entry.get_style_context().add_class("rounded-entry")
         bottom_box.pack_start(self.entry, True, True, 0)
 
-        # Send
+        # Enviar
         self.btn_send = Gtk.Button(label="Enviar")
         self.btn_send.set_size_request(-1, ELEMENT_HEIGHT)
         self.btn_send.get_style_context().add_class("accent")
         self.btn_send.connect("clicked", self.on_send)
         bottom_box.pack_start(self.btn_send, False, False, 0)
 
-        # Speak (icon)
-        self.btn_speak = self._icon_button(
-            "audio-volume-high-symbolic", "Escuchar", "Escuchar respuesta",
+        # Micrófono (reemplaza al de sonido)
+        self.btn_mic = self._icon_button(
+            "audio-input-microphone-symbolic", "Micrófono",
+            "Grabar pregunta por voz (STT pendiente: hito #8)",
         )
-        self.btn_speak.set_size_request(40, ELEMENT_HEIGHT)
-        self.btn_speak.get_style_context().add_class("icon-btn")
-        self.btn_speak.set_sensitive(False)
-        self.btn_speak.connect("clicked", self.on_speak)
-        bottom_box.pack_start(self.btn_speak, False, False, 0)
+        self.btn_mic.set_size_request(ELEMENT_HEIGHT, ELEMENT_HEIGHT)
+        self.btn_mic.get_style_context().add_class("icon-btn")
+        self.btn_mic.connect("clicked", self.on_mic)
+        bottom_box.pack_start(self.btn_mic, False, False, 0)
 
-        # Config (icon)
+        # Configuración (engrane centrado)
         self.btn_config = self._icon_button(
-            "emblem-system-symbolic", "Config", "Configuración",
+            "preferences-system-symbolic", "Config", "Configuración",
         )
-        self.btn_config.set_size_request(40, ELEMENT_HEIGHT)
+        self.btn_config.set_size_request(ELEMENT_HEIGHT, ELEMENT_HEIGHT)
         self.btn_config.get_style_context().add_class("icon-btn")
         self.btn_config.connect("clicked", self._abrir_configuracion)
         bottom_box.pack_start(self.btn_config, False, False, 0)
@@ -194,11 +187,13 @@ class MadisonApp(Gtk.Window):
         self._recargar_css()
 
     def _icon_button(self, icon_name: str, fallback: str, tooltip: str) -> Gtk.Button:
+        """Crea un botón solo-icono, plano y bien centrado."""
         btn = Gtk.Button()
+        btn.set_relief(Gtk.ReliefStyle.NONE)
         if Gtk.IconTheme.get_default().has_icon(icon_name):
-            btn.set_image(Gtk.Image.new_from_icon_name(
-                icon_name, Gtk.IconSize.BUTTON,
-            ))
+            img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
+            btn.set_image(img)
+            btn.set_always_show_image(True)
         else:
             btn.set_label(fallback)
         btn.set_tooltip_text(tooltip)
@@ -285,11 +280,8 @@ class MadisonApp(Gtk.Window):
         vbox.pack_start(titulo_zoom, False, False, 0)
 
         adj = Gtk.Adjustment(
-            value=self.zoom,
-            lower=ZOOM_MIN, upper=ZOOM_MAX,
-            step_increment=ZOOM_STEP,
-            page_increment=ZOOM_STEP * 2,
-            page_size=0,
+            value=self.zoom, lower=ZOOM_MIN, upper=ZOOM_MAX,
+            step_increment=ZOOM_STEP, page_increment=ZOOM_STEP * 2, page_size=0,
         )
         scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj)
         scale.set_digits(2)
@@ -376,8 +368,6 @@ class MadisonApp(Gtk.Window):
         .status-label {{
             color: #333333;
         }}
-
-        /* Botón Enviar */
         button.accent {{
             background-image: none;
             background-color: {t['primario']};
@@ -393,8 +383,6 @@ class MadisonApp(Gtk.Window):
             background-color: #cccccc;
             color: #ffffff;
         }}
-
-        /* Botón proveedor */
         button.provider-btn {{
             background-image: none;
             background-color: {t['primario']};
@@ -406,15 +394,16 @@ class MadisonApp(Gtk.Window):
         button.provider-btn:hover {{
             background-color: {t['hover']};
         }}
-
-        /* Botones de icono (speak, config) */
         button.icon-btn {{
             background-image: none;
             background-color: {t['primario']};
             color: white;
             border: none;
             padding: 0;
+            margin: 0;
             border-radius: 8px;
+            min-width: {ELEMENT_HEIGHT}px;
+            min-height: {ELEMENT_HEIGHT}px;
         }}
         button.icon-btn:hover {{
             background-color: {t['hover']};
@@ -422,8 +411,10 @@ class MadisonApp(Gtk.Window):
         button.icon-btn:disabled {{
             background-color: #cccccc;
         }}
-
-        /* Entry redondeado independiente */
+        button.icon-btn > image {{
+            margin: 0;
+            padding: 0;
+        }}
         entry.rounded-entry {{
             background-image: none;
             background-color: #ffffff;
@@ -435,8 +426,6 @@ class MadisonApp(Gtk.Window):
         entry.rounded-entry:focus {{
             border-color: {t['primario']};
         }}
-
-        /* Popover del proveedor */
         popover.provider-popover {{
             background-color: transparent;
             border: none;
@@ -457,8 +446,6 @@ class MadisonApp(Gtk.Window):
         button.provider-option:hover {{
             background-color: {t['hover']};
         }}
-
-        /* Scrollbar */
         scrollbar slider {{
             background-color: {t['primario']};
             min-width: 8px; min-height: 20px;
@@ -467,8 +454,6 @@ class MadisonApp(Gtk.Window):
         scrollbar slider:hover {{
             background-color: {t['hover']};
         }}
-
-        /* Swatches del tema */
         button.swatch {{
             background-image: none;
             box-shadow: none;
@@ -479,18 +464,10 @@ class MadisonApp(Gtk.Window):
             min-height: 36px;
             -gtk-icon-shadow: none;
         }}
-        button.swatch.swatch-morado {{
-            background-color: #9c27b0;
-        }}
-        button.swatch.swatch-pinky {{
-            background-color: #d63384;
-        }}
-        button.swatch.activo {{
-            border-color: #333333;
-        }}
-        button.swatch:hover {{
-            border-color: #888888;
-        }}
+        button.swatch.swatch-morado {{ background-color: #9c27b0; }}
+        button.swatch.swatch-pinky {{ background-color: #d63384; }}
+        button.swatch.activo {{ border-color: #333333; }}
+        button.swatch:hover {{ border-color: #888888; }}
         """
         self.css.load_from_data(css.encode("utf-8"))
 
@@ -543,8 +520,6 @@ class MadisonApp(Gtk.Window):
     def _finalizar(self) -> None:
         self.en_proceso = False
         self.btn_send.set_sensitive(True)
-        if self.ultima_respuesta:
-            self.btn_speak.set_sensitive(True)
         self.status.set_markup("<i></i>")
 
     def _append(self, text: str, tag) -> None:
@@ -601,9 +576,7 @@ class MadisonApp(Gtk.Window):
                     self.buffer.get_end_iter(), linea + "\n", base_tag,
                 )
 
-    def _insertar_math(
-        self, texto_renderizado: str, nueva_linea: bool = False,
-    ) -> None:
+    def _insertar_math(self, texto_renderizado: str, nueva_linea: bool = False) -> None:
         tag = self.tag_matrix if "\n" in texto_renderizado else self.tag_math
         sufijo = "\n" if nueva_linea or "\n" in texto_renderizado else ""
         self.buffer.insert_with_tags(
@@ -623,7 +596,22 @@ class MadisonApp(Gtk.Window):
         while self.historial and self.historial[0]["role"] != "user":
             self.historial.pop(0)
 
-    def on_speak(self, widget) -> None:
+    # --- Micrófono (placeholder hasta implementar STT) ---
+    def on_mic(self, widget) -> None:
+        """Placeholder del micrófono. STT pendiente (hito #8)."""
+        self._append(
+            "🎤 [Sistema] El botón de micrófono está listo, pero el "
+            "reconocimiento de voz (STT) aún no está implementado.\n"
+            "   • Requiere Vosk o whisper.cpp + sounddevice + VAD.\n"
+            "   • Es el hito #8 del roadmap (1-2 sesiones).\n"
+            "   • Mientras tanto, escribe tu pregunta en el cuadro de texto.\n"
+            "   • Para probar el TTS manualmente desde consola:\n"
+            "     PYTHONPATH=src python -m madison.voice.tts \"texto\"\n\n",
+            self.tag_assistant,
+        )
+
+    # --- TTS manual (no conectado a ningún botón, útil para futuro STT) ---
+    def on_speak(self) -> None:
         if not self.ultima_respuesta:
             return
         try:
