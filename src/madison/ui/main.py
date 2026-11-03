@@ -16,6 +16,7 @@ from gi.repository import Gdk, GLib, Gtk
 from ..agent.loop import run as run_agent
 from ..providers import ask
 from ..voice.tts import hablar
+from groq import RateLimitError
 
 
 MAX_HISTORIAL_MENSAJES = 20
@@ -169,14 +170,16 @@ class MadisonApp(Gtk.Window):
         ).start()
 
     def _consultar(self, provider: str) -> None:
-        try:
-            if provider == "agente":
-                respuesta = run_agent(messages=self.historial)
-            else:
-                respuesta = ask(messages=self.historial, provider=provider)
-            GLib.idle_add(self._mostrar_respuesta, respuesta)
-        except Exception as e:
-            GLib.idle_add(self._mostrar_error, e)
+     try:
+        if provider == "agente":
+            respuesta = run_agent(messages=self.historial)
+        else:
+            respuesta = ask(messages=self.historial, provider=provider)
+        GLib.idle_add(self._mostrar_respuesta, respuesta)
+     except RateLimitError as e:
+        GLib.idle_add(self._mostrar_rate_limit, provider, str(e))
+     except Exception as e:
+        GLib.idle_add(self._mostrar_error, e)
 
     def _mostrar_respuesta(self, respuesta: str) -> None:
         self.ultima_respuesta = respuesta
@@ -188,6 +191,26 @@ class MadisonApp(Gtk.Window):
     def _mostrar_error(self, e: Exception) -> None:
         self._append(f"[Error] {type(e).__name__}: {e}\n\n", self.tag_assistant)
         self._finalizar()
+    
+    def _mostrar_rate_limit(self, provider: str, detalle: str) -> None:
+     """Muestra un mensaje amigable cuando Groq devuelve 429."""
+     if provider == "groq":
+        mensaje = (
+            "⚠️ Límite de Groq alcanzado (1000 tokens/min en el plan gratuito).\n"
+            "   Opciones:\n"
+            "   • Espera ~30–60 segundos y reintenta.\n"
+            "   • Cambia el selector de proveedor a 'local' para seguir sin cuota.\n"
+            "   • Cambia a 'auto' para que use local automáticamente si Groq falla.\n"
+        )
+     else:
+        # Otros proveedores (o 'agente'/'auto' que llegaron aquí sin fallback)
+        mensaje = (
+            "⚠️ Límite del proveedor alcanzado.\n"
+            "   Espera unos segundos o cambia a 'local' para seguir sin cuota.\n"
+        )
+
+     self._append(mensaje + "\n", self.tag_assistant)
+     self._finalizar()
 
     def _finalizar(self) -> None:
         self.en_proceso = False
