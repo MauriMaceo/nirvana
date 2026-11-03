@@ -14,7 +14,7 @@ Construir un asistente técnico personal con las siguientes capacidades
 
 - Conversación con modelos locales y online, con enrutamiento automático.
 - Agente con acceso controlado a archivos del usuario (sandbox).
-- Voz: síntesis (TTS) y, más adelante, reconocimiento (STT).
+- Voz: síntesis (TTS) con Piper y, más adelante, reconocimiento (STT).
 - Análisis de documentos técnicos (datasheets, apuntes, código).
 - Integración futura con KiCad (esquemáticos y hojas de trabajo).
 - Todo con software libre, con posibilidad de añadir proveedores de pago
@@ -27,7 +27,8 @@ Construir un asistente técnico personal con las siguientes capacidades
 ### Verificado y funcionando
 
 - Sistema base limpio y actualizado.
-- Python 3.13 con entorno virtual aislado en `.venv/`.
+- Python 3.13 con entorno virtual aislado en `.venv/`
+  (creado con `--system-site-packages` para acceder a PyGObject).
 - Git con historial de commits significativos.
 - Proveedor local: Ollama + Qwen3 1.7B (offline, privacidad).
 - Proveedor online: Groq + Qwen3.8 27B (~70-200 ms).
@@ -35,25 +36,34 @@ Construir un asistente técnico personal con las siguientes capacidades
 - Agente con tool calling: lee archivos del workspace.
 - Sandbox de seguridad probado (bloquea rutas fuera del workspace y
   archivos sensibles por denylist).
-- Interfaz gráfica Tkinter funcional con:
-  - Área de respuesta scrollable.
+- Historial de conversación con **sliding window de 20 mensajes**
+  (10 pares usuario/asistente) por pestaña.
+- Interfaz gráfica **PyGObject (GTK3)** con:
+  - Aspecto nativo del tema GTK del sistema (Cinnamon).
+  - Área de respuesta con `Gtk.TextView` y `Gtk.ScrolledWindow`.
+  - Etiquetas diferenciadas: usuario en negro/negrita, asistente
+    indentado en gris.
+  - Separador visual entre intercambios.
   - Cuadro de entrada + botón Enviar (o Enter).
-  - Selector de proveedor (groq / local / auto).
+  - Selector de proveedor (agente / groq / local / auto).
   - Indicador "Pensando..." en cursiva mientras espera.
   - Botón 🔊 para leer la última respuesta en voz alta.
-- TTS del sistema funcionando vía `speech-dispatcher` + `espeak-ng`.
+  - Botón 🎨 para alternar acento entre morado y pinky (CSS).
+- TTS con **Piper** y voz `es_AR-daniela-high` (prosodia ajustada),
+  fallback a `spd-say` (espeak-ng) si Piper no está disponible.
 - Lanzador de escritorio (menú de aplicaciones) y script CLI `madison`.
 
 ### Pendiente
 
-- Panel derecho completo (slider de thinking, indicador más visible).
-- Historial de conversación (que `ask()` recuerde mensajes previos).
 - Manejo explícito del error 429 (cuota Groq).
+- Panel derecho completo (slider de thinking, indicador más visible).
+- Hasta 4 pestañas de chat con historial independiente.
+- Separar visualización (100 mensajes) de contexto enviado al modelo (20).
 - Herramienta `escribir_archivo` con confirmación humana.
 - Herramienta `listar_directorio`.
-- `leer_pdf` con Docling (para datasheets).
-- Piper como motor de `speech-dispatcher` (mejora de calidad de voz).
-- STT (reconocimiento de voz).
+- `leer_pdf` con Docling (para datasheets) o pypdf (para PDFs digitales).
+- STT (reconocimiento de voz) con botón 🎤.
+- Voz condicional: responder por audio solo cuando la entrada es por voz.
 - Integración con KiCad vía servidor MCP.
 - Tests automatizados con `pytest`.
 
@@ -67,8 +77,11 @@ Construir un asistente técnico personal con las siguientes capacidades
   - CPU: Intel Core i3-1005G1 (2 núcleos / 4 hilos).
   - RAM: ~7.4 GiB utilizables (ampliación a 16 GB prevista).
   - Disco: 226 GB, amplio espacio libre.
-- **Python:** 3.13.5 (siempre dentro de `.venv/`).
+- **Python:** 3.13.16 (dentro de `.venv/`).
 - **Git:** 2.47.3, rama principal `main`.
+- **Escritorio:** Cinnamon en LMDE 7. La UI usa GTK3 nativo.
+- **Motor TTS del sistema:** speech-dispatcher + espeak-ng (fallback).
+- **Motor TTS principal:** Piper con voz Daniela (es_AR).
 
 ---
 
@@ -85,6 +98,9 @@ Construir un asistente técnico personal con las siguientes capacidades
     │   ├── madison           (lanzador CLI copiado a ~/.local/bin/)
     │   └── madison.desktop   (lanzador de escritorio)
     ├── tests/
+    ├── voices/               (modelos Piper, ignorado por Git, ~109 MB)
+    │   ├── es_AR-daniela-high.onnx
+    │   └── es_AR-daniela-high.onnx.json
     ├── workspace/            (sandbox del agente, ignorado por Git)
     └── src/
         └── madison/
@@ -100,10 +116,10 @@ Construir un asistente técnico personal con las siguientes capacidades
             │   └── loop.py       (bucle del agente)
             ├── voice/
             │   ├── __init__.py
-            │   └── tts.py        (cliente speech-dispatcher)
+            │   └── tts.py        (Piper + fallback spd-say)
             └── ui/
                 ├── __init__.py
-                └── main.py       (ventana Tkinter)
+                └── main.py       (ventana PyGObject/GTK3)
 
 ---
 
@@ -143,16 +159,26 @@ esperar ~60 segundos antes de reintentar.
 
 ### `providers/__init__.py` — función `ask()`
 
-    def ask(prompt: str, provider: str = "auto", thinking: bool = False) -> str
+    def ask(
+        prompt: str | None = None,
+        messages: list[dict] | None = None,
+        provider: str = "auto",
+        thinking: bool = False,
+    ) -> str
 
 - `provider="groq"`  → solo Groq.
 - `provider="local"` → solo Ollama (fuerza `thinking=False`).
 - `provider="auto"`  → intenta Groq; si falla, cae a local con aviso.
 
-Es la abstracción central: el resto de Madison no sabe qué proveedor
-está detrás. Para añadir OpenAI o Anthropic en el futuro, basta con
-crear `providers/openai.py` con la misma interfaz y añadir una rama en
-`ask()`.
+Acepta `prompt` (compatibilidad) o `messages` (historial completo en
+formato OpenAI). Es la abstracción central: el resto de Madison no sabe
+qué proveedor está detrás.
+
+### `providers/groq.py` y `providers/ollama.py`
+
+Ambos exponen `chat(prompt=..., messages=..., model=..., thinking=..., max_tokens=...)`.
+Compatibilidad total con `prompt` string (uso puntual) o `messages` lista
+(historial de conversación).
 
 ### `agent/safety.py` — sandbox
 
@@ -182,9 +208,13 @@ Actualmente solo `leer_archivo(ruta, max_lineas=200)`.
 
 ### `agent/loop.py` — bucle del agente
 
-    def run(prompt: str, max_rondas: int = 4) -> str
+    def run(
+        prompt: str | None = None,
+        messages: list[dict] | None = None,
+        max_rondas: int = 4,
+    ) -> str
 
-1. Envía prompt + schemas de herramientas a Groq.
+1. Envía prompt (o historial) + schemas de herramientas a Groq.
 2. Si Groq pide `tool_calls`, ejecuta cada herramienta con `tools.ejecutar()`.
 3. Devuelve el resultado al modelo como `role="tool"`.
 4. Repite hasta que el modelo genere respuesta final (sin `tool_calls`)
@@ -193,31 +223,46 @@ Actualmente solo `leer_archivo(ruta, max_lineas=200)`.
 - `MAX_TOKENS_RESPUESTA = 500` (respeta el OTPM del plan gratuito).
 - `reasoning_effort="none"` (respuestas rápidas; thinking local no es
   viable por hardware).
+- Trabaja sobre una copia del historial (`[dict(m) for m in messages]`),
+  para no mutar la lista original de la UI.
 - Imprime `[ronda N] herramienta(args) -> resultado` para debug.
 
 ### `voice/tts.py` — síntesis de voz
 
-- Usa `spd-say` (speech-dispatcher del sistema) vía `subprocess`.
-- `hablar(texto, esperar=False)`: envía texto, no bloquea por defecto.
-- `detener()`: interrumpe discurso en curso.
-- Ventaja arquitectónica: Madison no carga motor TTS. Cualquier app del
-  sistema usa el mismo servicio. Cambiar de `espeak-ng` a `piper` es
-  transparente para Madison.
-- `speech-dispatcher` en LMDE usa socket activation: parece "inactive"
-  hasta que algo lo invoca.
+Dos motores en cascada:
+
+1. **Piper** (principal): genera WAV con `es_AR-daniela-high` y prosodia
+   ajustada (`length_scale=1.1`, `noise_scale=0.5`, `noise_w=0.9`),
+   luego lo reproduce con `paplay` / `aplay` / `ffplay`.
+2. **spd-say** (fallback): si Piper no está disponible o falla, usa
+   speech-dispatcher del sistema (`espeak-ng` por defecto).
+
+- `hablar(texto, esperar=False)`: no bloquea por defecto (UI).
+- `detener()`: interrumpe discurso en curso (solo spd-say).
+- La voz de Piper vive en `voices/` (ignorada por Git).
+- Ventaja arquitectónica: Madison no carga motores TTS pesados en
+  memoria; invoca subprocesos.
 
 ### `ui/main.py` — interfaz gráfica
 
-- Tkinter (incluido en Python, ~1 MB, sin dependencias externas).
-- Ventana 800x600 con:
-  - Área de respuesta (ScrolledText, solo lectura).
+- **PyGObject (GTK3)** — aspecto nativo del tema GTK del sistema.
+- Ventana 850x650 con:
+  - `Gtk.TextView` dentro de `Gtk.ScrolledWindow` para el chat.
+  - Etiquetas (`create_tag`): usuario en negro/negrita, asistente
+    indentado en gris, separador tenue.
   - Indicador "Pensando..." en cursiva.
-  - Selector de proveedor (combobox groq/local/auto).
-  - Cuadro de entrada + botón Enviar.
+  - Selector de proveedor (`Gtk.ComboBoxText`: agente / groq / local / auto).
+  - `Gtk.Entry` + botón Enviar (o Enter).
   - Botón 🔊 para hablar la última respuesta.
+  - Botón 🎨 para alternar acento entre morado (#9c27b0) y pinky (#d63384).
+- **CSS dinámico** con `Gtk.CssProvider`:
+  - Botón Enviar con `background-color` del acento.
+  - Scrollbar (slider) con el color del acento.
+  - Borde del `Entry` al enfocar con el color del acento.
 - El backend se ejecuta en un **hilo separado** (`threading.Thread`,
-  `daemon=True`). Los callbacks a la UI usan `root.after(0, ...)` para
-  ser thread-safe.
+  `daemon=True`). Los callbacks a la UI usan `GLib.idle_add()` (GTK-safe).
+- **Historial por instancia**: `self.historial: list[dict]` con sliding
+  window de 20 mensajes (`MAX_HISTORIAL_MENSAJES = 20`).
 - El botón 🔊 empieza deshabilitado y se activa solo cuando hay respuesta.
 
 ### Lanzadores
@@ -280,15 +325,20 @@ Debe leer `prueba.txt` y bloquear `../.env`.
 ### Dependencias del sistema (Debian/Ubuntu/LMDE)
 
     sudo apt update
-    sudo apt install -y git python3.13-venv python3-tk speech-dispatcher-utils
+    sudo apt install -y git python3.13-venv python3-gi python3-gi-cairo \
+        gir1.2-gtk-3.0 speech-dispatcher-utils
 
 - `python3.13-venv`: aporta `ensurepip` para que los venv tengan pip.
-- `python3-tk`: Tkinter para la UI (no viene con Python en Debian).
-- `speech-dispatcher-utils`: `spd-say` para TTS.
+- `python3-gi` + `python3-gi-cairo` + `gir1.2-gtk-3.0`: PyGObject y GTK3
+  para la UI.
+- `speech-dispatcher-utils`: `spd-say` como fallback de TTS.
 
 ### Dependencias de Python
 
-    python3 -m venv .venv
+**Importante:** el venv se crea con `--system-site-packages` para ver
+PyGObject del sistema.
+
+    python3 -m venv --system-site-packages .venv
     source .venv/bin/activate
     pip install -r requirements.txt
 
@@ -297,12 +347,27 @@ Contenido de `requirements.txt`:
     groq>=0.15.0
     python-dotenv>=1.0.0
     ollama>=0.4.0
+    piper-tts>=1.2.0
 
 ### Modelos locales
 
     ollama pull qwen3:1.7b
 
 Ocupa ~1.1 GB y se sirve en `127.0.0.1:11434`.
+
+### Voz TTS: Daniela (Piper, es_AR)
+
+Madison usa Piper con la voz `es_AR-daniela-high` y prosodia ajustada
+(length_scale=1.1, noise_scale=0.5, noise_w=0.9). La carpeta `voices/`
+está en `.gitignore` (~109 MB). Para descargarla en una máquina nueva:
+
+    mkdir -p ~/madison/voices
+    cd ~/madison/voices
+    wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx" -O es_AR-daniela-high.onnx
+    wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx.json" -O es_AR-daniela-high.onnx.json
+
+Si Piper no está disponible o la voz no existe, `tts.py` cae
+automáticamente a `spd-say` (espeak-ng).
 
 ### Claves API
 
@@ -336,8 +401,7 @@ Asegurar que `~/.local/bin` está en PATH (añadir a `~/.bashrc`):
 - No instalar paquetes de Python fuera del entorno virtual.
 - No usar `sudo pip` ni `get-pip.py`.
 - No guardar claves, tokens ni credenciales en el repositorio.
-- Verificar cada proveedor con `curl` o script antes de escribir código
-  que lo use.
+- Verificar cada proveedor antes de escribir código que lo use.
 - Avanzar por etapas, comprobando cada una antes de la siguiente.
 - El thinking local (Qwen3 1.7B) no se usa: es demasiado lento en este
   hardware.
@@ -345,26 +409,37 @@ Asegurar que `~/.local/bin` está en PATH (añadir a `~/.bashrc`):
   `.py` o dentro de `python -c "..."`. Nunca pegar Python suelto en
   bash.
 - Para escribir archivos grandes con heredoc, usar delimitador
-  `FIN_README` (o similar) y evitar backticks anidados; usar
-  indentación de 4 espacios para bloques de código en Markdown.
+  `FIN_README` y evitar backticks anidados; indentar con 4 espacios los
+  bloques de código en Markdown.
+- **El venv se crea con `--system-site-packages`** para acceder a
+  PyGObject del sistema. Si se recrea sin esa bandera, la UI falla con
+  `ModuleNotFoundError: gi`.
 
 ---
 
 ## 10. Historial de hitos (Git)
 
-Commits principales (en orden):
+Commits principales (en orden cronológico):
 
 - `c0ee515` Commit inicial: estructura base de Madison.
-- `a65fc9e` Estructura de paquetes y .gitignore reforzado.
+- `a65fc9e` Estructura de paquetes y `.gitignore` reforzado.
 - `0d42cb2` / `48d4769` README completo con estado actual.
 - `29b5c45` Cliente mínimo de Groq con `chat()` y carga de `.env`.
 - `9f1477d` Cliente de Ollama con misma interfaz que Groq.
 - `502a3aa` Enrutamiento `ask()` con Groq, local y fallback automático.
 - `9980e98` Sandbox `safe_path()`, denylist y confirmación de escritura.
 - `3de7374` Bucle con tool calling, `leer_archivo` y límite de tokens.
-- (posterior) Fix `max_tokens=500` en `groq.py` por límite OTPM.
-- (posterior) Esqueleto UI Tkinter + TTS con botón 🔊.
-- (posterior) Scripts de lanzamiento (CLI y `.desktop`).
+- `11fc4e0` Documentar hito de voz condicional (STT + TTS selectivo).
+- `63bde68` Cliente TTS con botón 🔊 (inicialmente spd-say).
+- `92196f3` Lanzadores de escritorio y script CLI.
+- `ad67d24` README completo con contexto, arquitectura, estado y roadmap.
+- `5c67652` Refactor: `ask()` y `chat()` aceptan `prompt` o `messages`.
+- `72af5ad` Historial de conversación multi-turno en la UI.
+- `832029b` Sliding window de 20 mensajes en el historial.
+- `93faa1a` Voz Daniela (es_AR) con prosodia ajustada en Piper.
+- `153337f` Ignorar `voices/` en `.gitignore`.
+- `9a11466` Instrucciones para descargar la voz de Daniela.
+- `6c415dc` Migración de ttkbootstrap a PyGObject (GTK3) con acento custom.
 
 ---
 
@@ -372,29 +447,29 @@ Commits principales (en orden):
 
 Orden sugerido, cada hito funcional y commiteable:
 
-1. **Panel derecho completo.** Slider de thinking, indicador "Pensando..."
-   más visible, botón de grabar (deshabilitado hasta STT).
-2. **Historial de conversación.** Que `ask()` y `loop.run()` acepten
-   historial de mensajes para mantener contexto entre turnos.
-3. **Manejo explícito del 429.** Detectar `RateLimitError`, mostrar
-   mensaje claro en UI y sugerir cambiar a local.
-4. **Herramienta `escribir_archivo`.** Con confirmación humana y backup
+1. **Manejo explícito del 429.** Detectar `RateLimitError` en la UI y
+   mostrar mensaje claro, sugiriendo cambiar a local o esperar.
+2. **Pestañas de chat (hasta 4).** `Gtk.Notebook` con historial
+   independiente por pestaña. Botón "+" que se deshabilita al llegar a 4.
+3. **Historial 100 visual / 20 contexto.** La UI muestra hasta 100
+   mensajes por pestaña, pero al modelo solo se envían los últimos 20.
+4. **Piper como motor de `speech-dispatcher`.** Configuración a nivel
+   sistema para que cualquier app use Piper. Madison no cambia.
+5. **Herramienta `escribir_archivo`.** Con confirmación humana y backup
    `.bak` automático.
-5. **Herramienta `listar_directorio`.**
-6. **Piper como motor de `speech-dispatcher`.** Instalar y configurar
-   a nivel sistema. Madison no cambia; el servicio del sistema usa Piper
-   en lugar de espeak-ng.
-7. **`leer_pdf` con Docling.** Para datasheets y apuntes en PDF. Local,
-   MIT, buena con tablas.
-8. **Visión de Groq** para esquemas de datasheets (3 imágenes por
-   petición).
-9. **STT.** Reconocimiento de voz, misma arquitectura de servicio del
-   sistema.
-10. **KiCad vía servidor MCP.** Leer/modificar `.kicad_sch` con
+6. **Herramienta `listar_directorio`.**
+7. **`leer_pdf` con pypdf (digitales) o Docling (escaneados/tablas).**
+8. **STT con botón 🎤.** Vosk (ligero) o whisper.cpp. Transcribe y envía
+   al chat activo. La respuesta queda en el historial (no efímera).
+9. **Voz condicional.** Responder por audio solo si la entrada fue por
+   voz (bandera `modo_voz` por mensaje).
+10. **Wake word "MADISON".** openWakeWord o Porcupine escuchando en
+    segundo plano.
+11. **KiCad vía servidor MCP.** Leer/modificar `.kicad_sch` con
     validación.
-11. **Tests con `pytest`.** Cobertura de `safety.py`, `tools.py`,
+12. **Tests con `pytest`.** Cobertura de `safety.py`, `tools.py`,
     `loop.py`.
-12. **Memoria persistente / RAG.** Índice vectorial local para
+13. **Memoria persistente / RAG.** Índice vectorial local para
     conversaciones y documentos a largo plazo.
 
 ---
@@ -409,10 +484,16 @@ Orden sugerido, cada hito funcional y commiteable:
 - **Qwen3 1.7B local:** capacidad limitada. Bueno para definiciones
   básicas, no para análisis técnico profundo. Groq Qwen3.8 27B es el
   motor principal.
-- **Sin historial de conversación todavía:** cada `ask()`/`run()` empieza
-  de cero. Pendiente en el roadmap.
+- **Historial limitado a 20 mensajes:** la UI aún no separa los 100
+  visuales de los 20 de contexto. En conversaciones largas se pierde
+  memoria antigua.
 - **Agente solo lee, no escribe todavía:** `escribir_archivo` está en
   roadmap, con confirmación humana.
+- **Sin búsqueda web:** el modelo responde con su conocimiento interno
+  (hasta su fecha de corte). Groq no incluye búsqueda web en
+  `qwen/qwen3.8-27b`.
+- **PyGObject requiere `--system-site-packages`:** si se recrea el venv
+  sin esa bandera, la UI falla con `ModuleNotFoundError: gi`.
 - **Madison no es Jarvis:** es un asistente técnico personal. No tiene
   conciencia situacional ni razonamiento general. Amplifica lo que el
   usuario ya sabe hacer.
@@ -433,12 +514,17 @@ Orden sugerido, cada hito funcional y commiteable:
   separado. Cambios en una capa no rompen las demás.
 - **Iteración honesta:** hitos pequeños, probados, commiteados. Nada de
   escribir 500 líneas y esperar que funcione.
+- **Nativo cuando importa:** la UI usa GTK3 nativo para respetar el
+  tema del sistema. Se probó `ttkbootstrap` y se descartó por su
+  limitación para personalizar scrollbar y bordes.
 
 ---
 
 ## 14. Licencia
 
 Pendiente de definir.
+
+---
 
 ## 15. Hito futuro: voz condicional (hablar solo cuando hablas)
 
@@ -448,8 +534,8 @@ de texto.
 
 ### Lógica
 
-- Entrada por botón 🎤 (voz) → transcribir con STT → `ask()` → `hablar(respuesta)`.
-- Entrada por Enter/Enviar (texto) → `ask()` → solo texto en la UI.
+- Entrada por botón 🎤 (voz) → transcribir con STT → `ask()`/`loop.run()` → `hablar(respuesta)`.
+- Entrada por Enter/Enviar (texto) → `ask()`/`loop.run()` → solo texto en la UI.
 - Botón 🔊 sigue siendo manual, para forzar TTS sobre una respuesta de texto.
 
 ### Piezas necesarias
@@ -469,25 +555,3 @@ de texto.
 
 1-2 sesiones de 1 hora. La captura de audio y el VAD son la parte con
 más sorpresas (permisos, dispositivos, ruido de fondo).
-
-### Orden recomendado
-
-1. Historial de conversación (30 min).
-2. Panel derecho completo (20 min).
-3. STT con botón 🎤 (1-2 sesiones).
-4. TTS condicional (5 min, una vez exista STT).
-5. Piper como motor de speech-dispatcher (30 min).
-
-### Voz TTS: Daniela (Piper, es_AR)
-
-Madison usa Piper con la voz `es_AR-daniela-high` y prosodia ajustada
-(length_scale=1.1, noise_scale=0.5, noise_w=0.9). La carpeta `voices/`
-está en `.gitignore` (pesa ~109 MB). Para descargarla en una máquina nueva:
-
-    mkdir -p ~/madison/voices
-    cd ~/madison/voices
-    wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx" -O es_AR-daniela-high.onnx
-    wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx.json" -O es_AR-daniela-high.onnx.json
-
-Si Piper no está disponible o la voz no existe, `tts.py` cae
-automáticamente a `spd-say` (espeak-ng).
