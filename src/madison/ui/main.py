@@ -1,34 +1,70 @@
-"""Interfaz gráfica de Madison con PyGObject (GTK3).
-
-Usa el tema GTK del sistema (Cinnamon/XFWM4) y aplica un color de acento
-custom (morado o pinky) mediante CSS a botones, scrollbar y borde del Entry.
-"""
+"""Interfaz gráfica de Madison con PyGObject (GTK3)."""
 
 from __future__ import annotations
 
+import re
 import threading
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from ..agent.loop import run as run_agent
 from ..providers import ask
 from ..voice.tts import hablar
-from groq import RateLimitError
+from .latex import latex_a_unicode, contiene_latex
 
 
 MAX_HISTORIAL_MENSAJES = 20
-MORADO = "#9c27b0"
-PINKY = "#d63384"
+
+TEMAS = {
+    "morado": {
+        "primario": "#9c27b0",
+        "fondo": "#dcc4e8",
+        "hover": "#4a148c",
+    },
+    "pinky": {
+        "primario": "#d63384",
+        "fondo": "#f5c2d5",
+        "hover": "#880e4f",
+    },
+}
+
+PROVIDER_OPTIONS = [
+    ("Agente", "agente"),
+    ("Local", "local"),
+    ("API model", "groq"),
+    ("Auto", "auto"),
+]
+
+FUENTE_TEXTO = "Noto Sans"
+FUENTE_MATH = "Noto Sans Math"
+FUENTE_MONO = "Monospace"
+
+BASE_FONT_SIZE = 11
+ZOOM_MIN = 1.0
+ZOOM_MAX = 2.0
+ZOOM_STEP = 0.05
+ELEMENT_HEIGHT = 34
 
 
 class MadisonApp(Gtk.Window):
     def __init__(self) -> None:
         super().__init__(title="Madison")
-        self.set_default_size(850, 650)
-        self.set_border_width(12)
+        self.set_default_size(900, 700)
+
+        # Estado
+        self.accent = "morado"
+        self.zoom = 1.0
+        self.current_provider = "agente"
+        self.current_provider_label = "Agente"
+        self.historial: list[dict] = []
+        self.ultima_respuesta = ""
+        self.en_proceso = False
+        self._config_win = None
+        self._config_swatches: dict[str, Gtk.Button] = {}
+        self._provider_popover: Gtk.Popover | None = None
 
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(
@@ -37,13 +73,18 @@ class MadisonApp(Gtk.Window):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
 
-        self.accent = "morado"
-        self.historial: list[dict] = []
-        self.ultima_respuesta = ""
-        self.en_proceso = False
+        # --- Layout principal ---
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        main_box.set_margin_top(14)
+        main_box.set_margin_bottom(14)
+        main_box.set_margin_start(14)
+        main_box.set_margin_end(14)
+        main_box.get_style_context().add_class("main-bg")
+        self.add(main_box)
 
-        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.add(vbox)
+        # --- Tarjeta del chat ---
+        chat_card = Gtk.Box()
+        chat_card.get_style_context().add_class("card")
 
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -58,95 +99,402 @@ class MadisonApp(Gtk.Window):
         self.textview.set_right_margin(8)
         self.textview.set_top_margin(8)
         self.textview.set_bottom_margin(8)
+        self.textview.get_style_context().add_class("chat-textview")
+
         self.buffer = self.textview.get_buffer()
 
         self.tag_user = self.buffer.create_tag(
             "usuario", weight=700, foreground="#000000",
-            pixels_above_lines=6, pixels_below_lines=2,
+            pixels_above_lines=8, pixels_below_lines=3,
         )
         self.tag_assistant = self.buffer.create_tag(
             "asistente", left_margin=24,
-            pixels_above_lines=2, pixels_below_lines=8,
+            pixels_above_lines=3, pixels_below_lines=10,
         )
         self.tag_separator = self.buffer.create_tag(
             "separador", foreground="#aaaaaa",
         )
+        self.tag_bold = self.buffer.create_tag("md_bold", weight=700)
+        self.tag_italic = self.buffer.create_tag(
+            "md_italic", style=Pango.Style.ITALIC,
+        )
+        self.tag_code = self.buffer.create_tag("md_code", background="#f0f0f0")
+        self.tag_math = self.buffer.create_tag(
+            "md_math", style=Pango.Style.ITALIC,
+            foreground="#3a2a6a",
+            pixels_above_lines=4, pixels_below_lines=4,
+        )
+        self.tag_matrix = self.buffer.create_tag(
+            "md_matrix", foreground="#3a2a6a",
+            pixels_above_lines=4, pixels_below_lines=4,
+        )
+
+        self._aplicar_zoom()
 
         scrolled.add(self.textview)
-        vbox.pack_start(scrolled, True, True, 0)
+        chat_card.pack_start(scrolled, True, True, 10)
+        main_box.pack_start(chat_card, True, True, 0)
 
+        # --- Estado ---
         self.status = Gtk.Label(label="")
         self.status.set_halign(Gtk.Align.START)
-        vbox.pack_start(self.status, False, False, 0)
+        self.status.set_margin_start(6)
+        self.status.get_style_context().add_class("status-label")
+        main_box.pack_start(self.status, False, False, 0)
 
-        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        vbox.pack_start(hbox, False, False, 0)
+        # --- Fila de controles (sin card wrapper, elementos independientes) ---
+        bottom_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bottom_box.set_margin_top(4)
+        bottom_box.set_margin_bottom(4)
 
-        hbox.pack_start(Gtk.Label(label="Proveedor:"), False, False, 0)
+        # Provider button (abre popover)
+        self.provider_btn = Gtk.Button(label=self.current_provider_label)
+        self.provider_btn.set_size_request(120, ELEMENT_HEIGHT)
+        self.provider_btn.get_style_context().add_class("provider-btn")
+        self.provider_btn.set_tooltip_text("Elegir proveedor")
+        self.provider_btn.connect("clicked", self._toggle_provider_popover)
+        bottom_box.pack_start(self.provider_btn, False, False, 0)
 
-        self.provider = Gtk.ComboBoxText()
-        for p in ["agente", "groq", "local", "auto"]:
-            self.provider.append_text(p)
-        self.provider.set_active(0)
-        hbox.pack_start(self.provider, False, False, 0)
-
+        # Entry
         self.entry = Gtk.Entry()
         self.entry.set_hexpand(True)
+        self.entry.set_size_request(-1, ELEMENT_HEIGHT)
         self.entry.connect("activate", self.on_send)
-        hbox.pack_start(self.entry, True, True, 0)
+        self.entry.get_style_context().add_class("rounded-entry")
+        bottom_box.pack_start(self.entry, True, True, 0)
 
+        # Send
         self.btn_send = Gtk.Button(label="Enviar")
+        self.btn_send.set_size_request(-1, ELEMENT_HEIGHT)
         self.btn_send.get_style_context().add_class("accent")
         self.btn_send.connect("clicked", self.on_send)
-        hbox.pack_start(self.btn_send, False, False, 0)
+        bottom_box.pack_start(self.btn_send, False, False, 0)
 
-        self.btn_speak = Gtk.Button(label="🔊")
+        # Speak (icon)
+        self.btn_speak = self._icon_button(
+            "audio-volume-high-symbolic", "Escuchar", "Escuchar respuesta",
+        )
+        self.btn_speak.set_size_request(40, ELEMENT_HEIGHT)
+        self.btn_speak.get_style_context().add_class("icon-btn")
         self.btn_speak.set_sensitive(False)
         self.btn_speak.connect("clicked", self.on_speak)
-        hbox.pack_start(self.btn_speak, False, False, 0)
+        bottom_box.pack_start(self.btn_speak, False, False, 0)
 
-        self.btn_accent = Gtk.Button(label="🎨 Pinky")
-        self.btn_accent.connect("clicked", self.on_change_accent)
-        hbox.pack_start(self.btn_accent, False, False, 0)
+        # Config (icon)
+        self.btn_config = self._icon_button(
+            "emblem-system-symbolic", "Config", "Configuración",
+        )
+        self.btn_config.set_size_request(40, ELEMENT_HEIGHT)
+        self.btn_config.get_style_context().add_class("icon-btn")
+        self.btn_config.connect("clicked", self._abrir_configuracion)
+        bottom_box.pack_start(self.btn_config, False, False, 0)
 
-        self.apply_accent()
+        main_box.pack_start(bottom_box, False, False, 0)
 
-    def apply_accent(self) -> None:
-        color = MORADO if self.accent == "morado" else PINKY
+        self._recargar_css()
+
+    def _icon_button(self, icon_name: str, fallback: str, tooltip: str) -> Gtk.Button:
+        btn = Gtk.Button()
+        if Gtk.IconTheme.get_default().has_icon(icon_name):
+            btn.set_image(Gtk.Image.new_from_icon_name(
+                icon_name, Gtk.IconSize.BUTTON,
+            ))
+        else:
+            btn.set_label(fallback)
+        btn.set_tooltip_text(tooltip)
+        return btn
+
+    # --- Popover del proveedor ---
+    def _toggle_provider_popover(self, btn) -> None:
+        if self._provider_popover is not None:
+            self._provider_popover.popdown()
+            self._provider_popover = None
+            return
+
+        popover = Gtk.Popover()
+        popover.set_relative_to(btn)
+        popover.set_position(Gtk.PositionType.BOTTOM)
+        popover.get_style_context().add_class("provider-popover")
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        content.set_margin_top(6)
+        content.set_margin_bottom(6)
+        content.set_margin_start(6)
+        content.set_margin_end(6)
+        content.get_style_context().add_class("popover-content")
+
+        for label, value in PROVIDER_OPTIONS:
+            opt = Gtk.Button(label=label)
+            opt.set_size_request(130, -1)
+            opt.get_style_context().add_class("provider-option")
+            opt.connect(
+                "clicked", self._on_provider_opt_clicked, value, label, popover,
+            )
+            content.pack_start(opt, False, False, 0)
+
+        popover.add(content)
+        popover.connect("closed", self._on_provider_popover_closed)
+        popover.show_all()
+        popover.popup()
+        self._provider_popover = popover
+
+    def _on_provider_opt_clicked(self, btn, value: str, label: str, popover) -> None:
+        self.current_provider = value
+        self.current_provider_label = label
+        self.provider_btn.set_label(label)
+        popover.popdown()
+
+    def _on_provider_popover_closed(self, popover) -> None:
+        self._provider_popover = None
+
+    # --- Zoom ---
+    def _aplicar_zoom(self) -> None:
+        size = max(9, int(BASE_FONT_SIZE * self.zoom))
+        self.textview.override_font(
+            Pango.FontDescription.from_string(f"{FUENTE_TEXTO} {size}"),
+        )
+        self.tag_math.set_property("font-desc", Pango.FontDescription.from_string(
+            f"{FUENTE_MATH} {size}",
+        ))
+        self.tag_matrix.set_property("font-desc", Pango.FontDescription.from_string(
+            f"{FUENTE_MONO} {size}",
+        ))
+        self.tag_code.set_property("font-desc", Pango.FontDescription.from_string(
+            f"{FUENTE_MONO} {size}",
+        ))
+
+    def _abrir_configuracion(self, widget) -> None:
+        if self._config_win is not None:
+            self._config_win.present()
+            return
+
+        win = Gtk.Window(title="Configuración")
+        win.set_transient_for(self)
+        win.set_default_size(400, 340)
+        win.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        win.set_border_width(16)
+        win.set_destroy_with_parent(True)
+        win.connect("destroy", self._on_config_close)
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        win.add(vbox)
+
+        titulo_zoom = Gtk.Label()
+        titulo_zoom.set_markup("<b>Zoom del chat</b>")
+        titulo_zoom.set_halign(Gtk.Align.START)
+        vbox.pack_start(titulo_zoom, False, False, 0)
+
+        adj = Gtk.Adjustment(
+            value=self.zoom,
+            lower=ZOOM_MIN, upper=ZOOM_MAX,
+            step_increment=ZOOM_STEP,
+            page_increment=ZOOM_STEP * 2,
+            page_size=0,
+        )
+        scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj)
+        scale.set_digits(2)
+        scale.set_draw_value(True)
+        scale.set_value_pos(Gtk.PositionType.RIGHT)
+        scale.connect("format-value", lambda s, v: f"{int(round(v * 100))}%")
+        scale.connect("value-changed", self._on_zoom_changed)
+        vbox.pack_start(scale, False, False, 0)
+
+        btn_reset = Gtk.Button(label="Restablecer al 100%")
+        btn_reset.connect("clicked", lambda w: scale.set_value(1.0))
+        vbox.pack_start(btn_reset, False, False, 0)
+
+        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        vbox.pack_start(sep, False, False, 4)
+
+        titulo_tema = Gtk.Label()
+        titulo_tema.set_markup("<b>Tema de énfasis</b>")
+        titulo_tema.set_halign(Gtk.Align.START)
+        vbox.pack_start(titulo_tema, False, False, 0)
+
+        swatch_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        swatch_row.set_margin_top(4)
+
+        for nombre, clase in (("morado", "swatch-morado"),
+                              ("pinky", "swatch-pinky")):
+            sw = Gtk.Button()
+            sw.get_style_context().add_class("swatch")
+            sw.get_style_context().add_class(clase)
+            sw.set_tooltip_text(f"Tema {nombre}")
+            sw.set_size_request(36, 36)
+            sw.connect("clicked", lambda w, n=nombre: self.cambiar_tema(n))
+            swatch_row.pack_start(sw, False, False, 0)
+            self._config_swatches[nombre] = sw
+
+        vbox.pack_start(swatch_row, False, False, 0)
+
+        win.show_all()
+        self._config_win = win
+        self._update_swatches()
+
+    def _on_zoom_changed(self, scale) -> None:
+        value = scale.get_value()
+        rounded = round(value * 20) / 20
+        if abs(rounded - value) > 1e-6:
+            scale.set_value(rounded)
+            return
+        self.zoom = rounded
+        self._aplicar_zoom()
+
+    def _on_config_close(self, widget) -> None:
+        self._config_win = None
+        self._config_swatches = {}
+
+    # --- Tema ---
+    def cambiar_tema(self, nombre: str) -> None:
+        if nombre not in TEMAS or nombre == self.accent:
+            return
+        self.accent = nombre
+        self._recargar_css()
+        self._update_swatches()
+
+    def _update_swatches(self) -> None:
+        for nombre, sw in self._config_swatches.items():
+            ctx = sw.get_style_context()
+            if nombre == self.accent:
+                ctx.add_class("activo")
+            else:
+                ctx.remove_class("activo")
+
+    def _recargar_css(self) -> None:
+        t = TEMAS[self.accent]
         css = f"""
+        window, .main-bg {{
+            background-color: {t['fondo']};
+        }}
+        .card {{
+            background-color: #ffffff;
+            border-radius: 12px;
+        }}
+        .chat-textview {{
+            background-color: #ffffff;
+        }}
+        .status-label {{
+            color: #333333;
+        }}
+
+        /* Botón Enviar */
         button.accent {{
             background-image: none;
-            background-color: {color};
+            background-color: {t['primario']};
             color: white;
             border: none;
-            padding: 6px 14px;
-            border-radius: 4px;
+            padding: 0 18px;
+            border-radius: 8px;
         }}
         button.accent:hover {{
-            background-image: none;
-            background-color: {color};
+            background-color: {t['hover']};
         }}
         button.accent:disabled {{
-            background-image: none;
             background-color: #cccccc;
             color: #ffffff;
         }}
+
+        /* Botón proveedor */
+        button.provider-btn {{
+            background-image: none;
+            background-color: {t['primario']};
+            color: white;
+            border: none;
+            padding: 0 14px;
+            border-radius: 8px;
+        }}
+        button.provider-btn:hover {{
+            background-color: {t['hover']};
+        }}
+
+        /* Botones de icono (speak, config) */
+        button.icon-btn {{
+            background-image: none;
+            background-color: {t['primario']};
+            color: white;
+            border: none;
+            padding: 0;
+            border-radius: 8px;
+        }}
+        button.icon-btn:hover {{
+            background-color: {t['hover']};
+        }}
+        button.icon-btn:disabled {{
+            background-color: #cccccc;
+        }}
+
+        /* Entry redondeado independiente */
+        entry.rounded-entry {{
+            background-image: none;
+            background-color: #ffffff;
+            border: 1px solid rgba(0,0,0,0.15);
+            border-radius: 8px;
+            padding: 0 12px;
+            box-shadow: none;
+        }}
+        entry.rounded-entry:focus {{
+            border-color: {t['primario']};
+        }}
+
+        /* Popover del proveedor */
+        popover.provider-popover {{
+            background-color: transparent;
+            border: none;
+            box-shadow: none;
+        }}
+        .popover-content {{
+            background-color: #ffffff;
+            border-radius: 10px;
+        }}
+        button.provider-option {{
+            background-image: none;
+            background-color: {t['primario']};
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 6px;
+        }}
+        button.provider-option:hover {{
+            background-color: {t['hover']};
+        }}
+
+        /* Scrollbar */
         scrollbar slider {{
-            background-color: {color};
-            min-width: 8px;
-            min-height: 20px;
+            background-color: {t['primario']};
+            min-width: 8px; min-height: 20px;
             border-radius: 4px;
         }}
         scrollbar slider:hover {{
-            background-color: {color};
+            background-color: {t['hover']};
         }}
-        entry:focus {{
-            border-color: {color};
-            box-shadow: inset 0 0 0 1px {color};
+
+        /* Swatches del tema */
+        button.swatch {{
+            background-image: none;
+            box-shadow: none;
+            border: 2px solid transparent;
+            border-radius: 18px;
+            padding: 0;
+            min-width: 36px;
+            min-height: 36px;
+            -gtk-icon-shadow: none;
+        }}
+        button.swatch.swatch-morado {{
+            background-color: #9c27b0;
+        }}
+        button.swatch.swatch-pinky {{
+            background-color: #d63384;
+        }}
+        button.swatch.activo {{
+            border-color: #333333;
+        }}
+        button.swatch:hover {{
+            border-color: #888888;
         }}
         """
         self.css.load_from_data(css.encode("utf-8"))
 
+    # --- Chat ---
     def on_send(self, widget) -> None:
         if self.en_proceso:
             return
@@ -154,7 +502,7 @@ class MadisonApp(Gtk.Window):
         if not prompt:
             return
 
-        provider = self.provider.get_active_text() or "agente"
+        provider = self.current_provider
         self.entry.set_text("")
 
         self._append(f"Tú: {prompt}\n", self.tag_user)
@@ -166,51 +514,31 @@ class MadisonApp(Gtk.Window):
         self.status.set_markup("<i>Pensando...</i>")
 
         threading.Thread(
-            target=self._consultar, args=(provider,), daemon=True
+            target=self._consultar, args=(provider,), daemon=True,
         ).start()
 
     def _consultar(self, provider: str) -> None:
-     try:
-        if provider == "agente":
-            respuesta = run_agent(messages=self.historial)
-        else:
-            respuesta = ask(messages=self.historial, provider=provider)
-        GLib.idle_add(self._mostrar_respuesta, respuesta)
-     except RateLimitError as e:
-        GLib.idle_add(self._mostrar_rate_limit, provider, str(e))
-     except Exception as e:
-        GLib.idle_add(self._mostrar_error, e)
+        try:
+            if provider == "agente":
+                respuesta = run_agent(messages=self.historial)
+            else:
+                respuesta = ask(messages=self.historial, provider=provider)
+            GLib.idle_add(self._mostrar_respuesta, respuesta)
+        except Exception as e:
+            GLib.idle_add(self._mostrar_error, e)
 
     def _mostrar_respuesta(self, respuesta: str) -> None:
         self.ultima_respuesta = respuesta
         self.historial.append({"role": "assistant", "content": respuesta})
         self._trim_historial()
-        self._append(f"Madison: {respuesta}\n\n", self.tag_assistant)
+        self._append("Madison: ", self.tag_assistant)
+        self._append_markdown(respuesta, self.tag_assistant)
+        self._append("\n\n", self.tag_assistant)
         self._finalizar()
 
     def _mostrar_error(self, e: Exception) -> None:
         self._append(f"[Error] {type(e).__name__}: {e}\n\n", self.tag_assistant)
         self._finalizar()
-    
-    def _mostrar_rate_limit(self, provider: str, detalle: str) -> None:
-     """Muestra un mensaje amigable cuando Groq devuelve 429."""
-     if provider == "groq":
-        mensaje = (
-            "⚠️ Límite de Groq alcanzado (1000 tokens/min en el plan gratuito).\n"
-            "   Opciones:\n"
-            "   • Espera ~30–60 segundos y reintenta.\n"
-            "   • Cambia el selector de proveedor a 'local' para seguir sin cuota.\n"
-            "   • Cambia a 'auto' para que use local automáticamente si Groq falla.\n"
-        )
-     else:
-        # Otros proveedores (o 'agente'/'auto' que llegaron aquí sin fallback)
-        mensaje = (
-            "⚠️ Límite del proveedor alcanzado.\n"
-            "   Espera unos segundos o cambia a 'local' para seguir sin cuota.\n"
-        )
-
-     self._append(mensaje + "\n", self.tag_assistant)
-     self._finalizar()
 
     def _finalizar(self) -> None:
         self.en_proceso = False
@@ -220,13 +548,72 @@ class MadisonApp(Gtk.Window):
         self.status.set_markup("<i></i>")
 
     def _append(self, text: str, tag) -> None:
-        end = self.buffer.get_end_iter()
-        self.buffer.insert_with_tags(end, text, tag)
+        self.buffer.insert_with_tags(self.buffer.get_end_iter(), text, tag)
         GLib.idle_add(self._scroll_to_end)
 
+    def _append_markdown(self, text: str, base_tag) -> None:
+        pattern = re.compile(
+            r"(\$\$.+?\$\$|\$[^$\n]+?\$|\*\*.+?\*\*|\*[^*]+?\*|`[^`]+?`)",
+            re.DOTALL,
+        )
+        pos = 0
+        for match in pattern.finditer(text):
+            if match.start() > pos:
+                self._insertar_con_latex(text[pos:match.start()], base_tag)
+            token = match.group(0)
+            if token.startswith("$$"):
+                self._insertar_math(latex_a_unicode(token[2:-2].strip()))
+            elif token.startswith("$"):
+                self._insertar_math(latex_a_unicode(token[1:-1].strip()))
+            elif token.startswith("**"):
+                self.buffer.insert_with_tags(
+                    self.buffer.get_end_iter(), token[2:-2],
+                    base_tag, self.tag_bold,
+                )
+            elif token.startswith("`"):
+                self.buffer.insert_with_tags(
+                    self.buffer.get_end_iter(), token[1:-1],
+                    base_tag, self.tag_code,
+                )
+            elif token.startswith("*"):
+                self.buffer.insert_with_tags(
+                    self.buffer.get_end_iter(), token[1:-1],
+                    base_tag, self.tag_italic,
+                )
+            pos = match.end()
+        if pos < len(text):
+            self._insertar_con_latex(text[pos:], base_tag)
+        GLib.idle_add(self._scroll_to_end)
+
+    def _insertar_con_latex(self, texto: str, base_tag) -> None:
+        if not texto:
+            return
+        if not contiene_latex(texto):
+            self.buffer.insert_with_tags(
+                self.buffer.get_end_iter(), texto, base_tag,
+            )
+            return
+        for linea in texto.split("\n"):
+            if contiene_latex(linea):
+                self._insertar_math(latex_a_unicode(linea), nueva_linea=True)
+            else:
+                self.buffer.insert_with_tags(
+                    self.buffer.get_end_iter(), linea + "\n", base_tag,
+                )
+
+    def _insertar_math(
+        self, texto_renderizado: str, nueva_linea: bool = False,
+    ) -> None:
+        tag = self.tag_matrix if "\n" in texto_renderizado else self.tag_math
+        sufijo = "\n" if nueva_linea or "\n" in texto_renderizado else ""
+        self.buffer.insert_with_tags(
+            self.buffer.get_end_iter(), texto_renderizado + sufijo, tag,
+        )
+
     def _scroll_to_end(self) -> bool:
-        end_iter = self.buffer.get_end_iter()
-        self.textview.scroll_to_iter(end_iter, 0.0, False, 0.0, 0.0)
+        self.textview.scroll_to_iter(
+            self.buffer.get_end_iter(), 0.0, False, 0.0, 0.0,
+        )
         return False
 
     def _trim_historial(self) -> None:
@@ -243,11 +630,6 @@ class MadisonApp(Gtk.Window):
             hablar(self.ultima_respuesta, esperar=False)
         except RuntimeError as e:
             self._append(f"[TTS] {e}\n\n", self.tag_assistant)
-
-    def on_change_accent(self, widget) -> None:
-        self.accent = "pinky" if self.accent == "morado" else "morado"
-        widget.set_label("🎨 Morado" if self.accent == "pinky" else "🎨 Pinky")
-        self.apply_accent()
 
 
 def main() -> None:
