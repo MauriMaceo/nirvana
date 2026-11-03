@@ -22,8 +22,8 @@ _PIPER_MODEL = _PROJECT_ROOT / "voices" / "es_AR-daniela-high.onnx"
 #   length_scale > 1.0  → habla más despacio (más pausado)
 #   noise_scale < 0.667 → menos variación (más controlado/robótico sutil)
 #   noise_w > 0.8       → más irregularidad en duración (textura)
-_PIPER_LENGTH_SCALE = 0.9
-_PIPER_NOISE_SCALE = 0.5
+_PIPER_LENGTH_SCALE = 1.1
+_PIPER_NOISE_SCALE = 0.45
 _PIPER_NOISE_W = 0.9
 
 
