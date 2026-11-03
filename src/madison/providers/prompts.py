@@ -35,6 +35,11 @@ Cuando incluyas una ecuación, SIEMPRE hazlo así:
 
 NUNCA uses $...$ simples (solo dobles $$...$$).
 
+## Regla adicional sobre LaTeX
+
+NUNCA uses comandos LaTeX como \\text{}, \\arg, \\max, \\mathbb{R}.
+Escribe directamente en Unicode: "arg max", "máx", "ℝ".
+
 ## Ejemplos
 
 Pregunta técnica: "¿Qué es una derivada?"
