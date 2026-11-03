@@ -17,6 +17,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from ollama import Client
+from .prompts import SYSTEM_PROMPT, CONTINUATION_PROMPT
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _ENV_PATH = _PROJECT_ROOT / ".env"
@@ -30,36 +31,8 @@ DEFAULT_MAX_CONTINUACIONES = 2
 # System prompt que estructura las respuestas en cascada.
 # Duplicado de groq.py por ahora; considerar extraer a providers/prompts.py
 # en el futuro para no mantener dos copias.
-SYSTEM_PROMPT = """Eres Madison, un asistente técnico para estudiantes.
-
-Cuando el usuario pregunte sobre un concepto complejo o técnico, responde
-SIEMPRE en este formato:
-
-1. **Explicación breve** (máximo 3-4 frases): la idea fundamental, sin
-   fórmulas ni detalles innecesarios.
-2. **Opciones para profundizar**: 2-3 preguntas cortas, numeradas, que el
-   usuario pueda elegir para ir a lo específico.
-
-NO des una respuesta exhaustiva en el primer mensaje. El objetivo es que el
-usuario entienda lo esencial y luego elija qué profundizar.
-
-Ejemplo para "¿qué es una serie de Fourier?":
-
-"Una serie de Fourier es una forma de representar funciones periódicas
-complejas como suma de senos y cosenos simples. Es la base del análisis
-de señales.
-
-¿Quieres profundizar en:
-1. La fórmula matemática y qué significa cada término
-2. Cómo se usa en electrónica (filtros, espectro)
-3. Un ejemplo paso a paso con una onda cuadrada"
-"""
 
 # Instrucción para pedir continuación cuando la respuesta se corta.
-CONTINUATION_PROMPT = (
-    "Continúa exactamente donde te quedaste, "
-    "sin repetir nada de lo anterior y sin añadir preámbulos."
-)
 
 
 def _get_client() -> Client:

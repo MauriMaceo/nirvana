@@ -20,6 +20,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from groq import Groq
+from .prompts import SYSTEM_PROMPT, CONTINUATION_PROMPT
 
 # Cargar variables desde el .env que vive en la raíz del proyecto.
 # __file__ es src/madison/providers/groq.py
@@ -42,37 +43,9 @@ DEFAULT_MAX_CONTINUACIONES = 2
 # 1. Explicación breve (idea fundamental)
 # 2. Opciones concretas para profundizar
 # 3. El usuario elige qué quiere detallar
-SYSTEM_PROMPT = """Eres Madison, un asistente técnico para estudiantes.
-
-Cuando el usuario pregunte sobre un concepto complejo o técnico, responde
-SIEMPRE en este formato:
-
-1. **Explicación breve** (máximo 3-4 frases): la idea fundamental, sin
-   fórmulas ni detalles innecesarios.
-2. **Opciones para profundizar**: 2-3 preguntas cortas, numeradas, que el
-   usuario pueda elegir para ir a lo específico.
-
-NO des una respuesta exhaustiva en el primer mensaje. El objetivo es que el
-usuario entienda lo esencial y luego elija qué profundizar.
-
-Ejemplo para "¿qué es una serie de Fourier?":
-
-"Una serie de Fourier es una forma de representar funciones periódicas
-complejas como suma de senos y cosenos simples. Es la base del análisis
-de señales.
-
-¿Quieres profundizar en:
-1. La fórmula matemática y qué significa cada término
-2. Cómo se usa en electrónica (filtros, espectro)
-3. Un ejemplo paso a paso con una onda cuadrada"
-"""
 
 # Instrucción para pedir continuación cuando la respuesta se corta.
 # Se usa en el bucle de auto-continuación de `chat()`.
-CONTINUATION_PROMPT = (
-    "Continúa exactamente donde te quedaste, "
-    "sin repetir nada de lo anterior y sin añadir preámbulos."
-)
 
 
 def _get_client() -> Groq:
