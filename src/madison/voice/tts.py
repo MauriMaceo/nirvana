@@ -2,40 +2,71 @@
 
 Usa Piper si está disponible (voz natural, local, CPU). Si Piper falla
 o no está instalado, cae a spd-say (speech-dispatcher del sistema).
-Madison no carga motores de voz en memoria: invoca subprocesos.
+
+Antes de pasar el texto al motor TTS, se limpia con `limpiar_para_tts`:
+- Elimina bloques de ecuación $$...$$ (la descripción verbal ya está antes).
+- Elimina marcadores de Markdown (**negrita**, *itálica*, `código`).
+- Reemplaza símbolos comunes por palabras (= → "igual a", + → "más").
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-
-# Ruta a la voz de Piper (relativa a la raíz del proyecto).
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
-# Voz de Piper: Daniela (Argentina, alta calidad).
 _PIPER_MODEL = _PROJECT_ROOT / "voices" / "es_AR-daniela-high.onnx"
 
-# Parámetros de prosodia (estilo pausado y controlado).
-#   length_scale > 1.0  → habla más despacio (más pausado)
-#   noise_scale < 0.667 → menos variación (más controlado/robótico sutil)
-#   noise_w > 0.8       → más irregularidad en duración (textura)
 _PIPER_LENGTH_SCALE = 1.1
-_PIPER_NOISE_SCALE = 0.45
+_PIPER_NOISE_SCALE = 0.8
 _PIPER_NOISE_W = 0.9
+
+# Reemplazos simbólicos comunes en texto verbal.
+_REEMPLAZOS = {
+    "=": " igual a ",
+    "+": " más ",
+    "→": " produce ",
+    "≈": " aproximadamente ",
+    "≠": " distinto de ",
+    "≤": " menor o igual a ",
+    "≥": " mayor o igual a ",
+    "×": " por ",
+    "÷": " dividido por ",
+    "±": " más menos ",
+    "∞": " infinito ",
+}
+
+
+def limpiar_para_tts(texto: str) -> str:
+    """Prepara texto para el motor TTS.
+
+    Elimina ecuaciones visuales, marcadores de Markdown y reemplaza
+    símbolos comunes por palabras. El resultado es lo que se lee en voz
+    alta: solo la descripción verbal, sin símbolos raros.
+    """
+    # Eliminar bloques de ecuación $$...$$ (multilínea)
+    texto = re.sub(r"\$\$.*?\$\$", "", texto, flags=re.DOTALL)
+    # Eliminar marcadores de markdown
+    texto = texto.replace("**", "").replace("*", "").replace("`", "")
+    # Reemplazos simbólicos
+    for simbolo, palabra in _REEMPLAZOS.items():
+        texto = texto.replace(simbolo, palabra)
+    # Colapsar espacios múltiples y saltos
+    texto = re.sub(r"[ \t]+", " ", texto)
+    texto = re.sub(r"\n{3,}", "\n\n", texto)
+    return texto.strip()
 
 
 def _piper_disponible() -> bool:
-    """Comprueba si piper y la voz están disponibles."""
     if shutil.which("piper") is None:
         return False
     return _PIPER_MODEL.exists()
 
 
 def _reproducir(wav_path: Path, esperar: bool) -> bool:
-    """Reproduce un WAV con el reproductor disponible en el sistema."""
     for player in ("paplay", "aplay", "ffplay"):
         if shutil.which(player) is None:
             continue
@@ -55,24 +86,23 @@ def _reproducir(wav_path: Path, esperar: bool) -> bool:
 
 
 def _hablar_piper(texto: str, esperar: bool) -> bool:
-    """Genera el WAV con Piper y lo reproduce."""
     try:
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             wav_path = Path(f.name)
         subprocess.run(
-    [
-        "piper",
-        "--model", str(_PIPER_MODEL),
-        "--length_scale", str(_PIPER_LENGTH_SCALE),
-        "--noise_scale", str(_PIPER_NOISE_SCALE),
-        "--noise_w", str(_PIPER_NOISE_W),
-        "--output_file", str(wav_path),
-    ],
-    input=texto,
-    text=True,
-    timeout=120,
-    capture_output=True,
-)
+            [
+                "piper",
+                "--model", str(_PIPER_MODEL),
+                "--length_scale", str(_PIPER_LENGTH_SCALE),
+                "--noise_scale", str(_PIPER_NOISE_SCALE),
+                "--noise_w", str(_PIPER_NOISE_W),
+                "--output_file", str(wav_path),
+            ],
+            input=texto,
+            text=True,
+            timeout=120,
+            capture_output=True,
+        )
         ok = _reproducir(wav_path, esperar)
         if esperar:
             wav_path.unlink(missing_ok=True)
@@ -82,7 +112,6 @@ def _hablar_piper(texto: str, esperar: bool) -> bool:
 
 
 def _hablar_spd(texto: str, esperar: bool) -> bool:
-    """Fallback: usa spd-say del sistema."""
     if shutil.which("spd-say") is None:
         raise RuntimeError(
             "Ni Piper ni spd-say están disponibles. "
@@ -102,26 +131,25 @@ def _hablar_spd(texto: str, esperar: bool) -> bool:
 def hablar(texto: str, esperar: bool = False) -> bool:
     """Pronuncia el texto. Usa Piper si está disponible, si no spd-say.
 
-    Args:
-        texto: texto a pronunciar.
-        esperar: si True, bloquea hasta que termine. Por defecto False.
-
-    Returns:
-        True si se reprodujo, False si falló.
+    El texto se limpia con `limpiar_para_tts` antes de pasarlo al motor:
+    se eliminan ecuaciones visuales y símbolos que no se leen bien.
     """
     if not texto or not texto.strip():
         return False
 
-    if _piper_disponible():
-        if _hablar_piper(texto, esperar):
-            return True
-        # Si Piper falla, cae a spd-say.
+    limpio = limpiar_para_tts(texto)
+    if not limpio:
+        # Todo el texto era una ecuación o markdown vacío: nada que leer.
+        return False
 
-    return _hablar_spd(texto, esperar)
+    if _piper_disponible():
+        if _hablar_piper(limpio, esperar):
+            return True
+
+    return _hablar_spd(limpio, esperar)
 
 
 def detener() -> bool:
-    """Interrumpe cualquier discurso en curso (solo spd-say)."""
     if shutil.which("spd-say") is None:
         return False
     try:
@@ -134,7 +162,12 @@ def detener() -> bool:
 if __name__ == "__main__":
     import sys
 
-    texto = " ".join(sys.argv[1:]) or "Hola, soy Madison, tu asistente personal."
-    print(f"Hablando: {texto}")
+    texto = " ".join(sys.argv[1:]) or (
+        "La integral triple de x es igual a la integral doble de x cuadrada "
+        "sobre dos. $$∭ x dx dy dz = ∬ (x²/2) dy dz$$ ¿Quieres profundizar?"
+    )
+    print(f"Original: {texto}")
+    print(f"Limpio:   {limpiar_para_tts(texto)}")
+    print("---")
     ok = hablar(texto, esperar=True)
     print("OK" if ok else "FALLO")
