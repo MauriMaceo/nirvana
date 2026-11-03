@@ -13,7 +13,8 @@ Construir un asistente técnico personal con las siguientes capacidades:
 
 - Conversación con modelos locales y online, con enrutamiento automático.
 - Agente con acceso controlado a archivos del usuario (sandbox).
-- Voz: síntesis (TTS) con Piper y, más adelante, reconocimiento (STT).
+- Voz: síntesis (TTS) con Piper y reconocimiento (STT) con Vosk.
+- Voz condicional: responder por audio solo cuando la entrada es por voz.
 - Análisis de documentos técnicos (datasheets, apuntes, código).
 - Respuestas pedagógicas en cascada (breve + opciones para profundizar).
 - Ecuaciones descritas verbalmente y renderizadas con Unicode.
@@ -42,7 +43,7 @@ Construir un asistente técnico personal con las siguientes capacidades:
   - Aspecto nativo del tema GTK del sistema (Cinnamon).
   - Tarjeta del chat (rectángulo blanco redondeado sobre fondo pastel).
   - Fila inferior con 5 controles independientes redondeados:
-    [Proveedor] [Entry] [Enviar] [🔊] [⚙].
+    [Proveedor] [Entry] [Enviar] [🎤] [⚙].
   - Popover del proveedor con 4 opciones (Agente / Local / API model / Auto)
     en color de énfasis.
   - Fondo pastel medio, ajustable por tema (morado o pinky).
@@ -62,11 +63,23 @@ Construir un asistente técnico personal con las siguientes capacidades:
 - **Cascada condicional** en el SYSTEM_PROMPT:
   - Preguntas técnicas → explicación breve + opciones para profundizar.
   - Preguntas casuales (chistes, cuentos) → respuesta directa sin opciones.
-- **Auto-continuación** cuando la respuesta se corta por límite de tokens
-  (hasta 2 continuaciones, ~3000 tokens totales).
+- **Auto-continuación** cuando la respuesta se corta por límite de tokens.
+  - Default: `max_tokens=600`, `max_continuaciones=3` (hasta 1800 tokens).
+  - Configurable por env var: `MADISON_MAX_TOKENS` y `MADISON_MAX_CONT`.
 - **Ecuaciones descritas verbalmente**: el modelo genera primero una
   descripción en palabras y luego la ecuación visual entre `$$...$$`.
-  El TTS lee solo la descripción.
+- **STT con Vosk** (reconocimiento de voz):
+  - Captura de micrófono con `sounddevice` en 16 kHz mono.
+  - VAD usando el propio Vosk (parciales en vivo + detección de silencio).
+  - CHUNK_SIZE=2000 (0.125 s), SILENCIO_MAX=1.0 s, SILENCIO_INICIAL=2.5 s.
+  - Latencia ~1.2 s desde que callas hasta la transcripción final.
+- **Voz condicional**:
+  - Entrada por 🎤 → respuesta en audio automática (Piper).
+  - Entrada por texto → solo texto en la UI.
+- **Streaming de tokens** (en `providers/groq.py` con `chat_stream()`):
+  - Primer token en ~150–400 ms con pool caliente (5 s con cold start).
+  - Hasta 2–3 s con throttle de cuota OTPM del plan gratuito.
+  - La UI consume el stream en tiempo real.
 - TTS con **Piper** y voz `es_AR-daniela-high` (prosodia ajustada:
   length_scale=1.1, noise_scale=0.45, noise_w=0.9), fallback a `spd-say`.
 - **`limpiar_para_tts()`**: elimina bloques `$$...$$`, marcadores de
@@ -75,18 +88,19 @@ Construir un asistente técnico personal con las siguientes capacidades:
 
 ### Pendiente
 
+- Chunking semántico del TTS (audio empieza antes de que termine la
+  respuesta, reduce el "primer audio" a ~600–900 ms).
+- Streaming del LLM en `ollama.py` (local).
 - Pestañas múltiples de chat (hasta 4, con historial independiente).
 - Persistencia SQLite (recordar conversaciones entre sesiones).
 - Separar visualización (100 mensajes) de contexto enviado al modelo (20).
-- Botón "cambiar a local" al detectar 429 (automatizar la acción).
+- Botón "cambiar a local" al detectar 429.
 - Herramienta `escribir_archivo` con confirmación humana (diálogo GTK).
 - Herramienta `listar_directorio`.
 - `leer_pdf` con pypdf o Docling.
-- STT con botón de micrófono (Vosk o whisper.cpp).
-- Voz condicional (responder por audio solo cuando la entrada es por voz).
+- Voz condicional con wake word ("MADISON").
 - Integración con KiCad vía servidor MCP.
 - Tests automatizados con `pytest`.
-- Streaming de respuestas (token a token, reduce latencia percibida).
 
 ---
 
@@ -103,6 +117,7 @@ Construir un asistente técnico personal con las siguientes capacidades:
 - **Escritorio:** Cinnamon en LMDE 7. La UI usa GTK3 nativo.
 - **Fuentes:** Noto Sans (texto), Noto Sans Math (ecuaciones), Monospace
   (código y matrices).
+- **Micrófono:** ALC3204 Analog (interno del Dell).
 
 ---
 
@@ -119,7 +134,9 @@ Construir un asistente técnico personal con las siguientes capacidades:
     │   ├── madison           (lanzador CLI copiado a ~/.local/bin/)
     │   └── madison.desktop   (lanzador de escritorio)
     ├── tests/
-    ├── voices/               (modelos Piper, ignorado por Git, ~109 MB)
+    ├── models/               (Vosk, ignorado por Git, ~50 MB)
+    │   └── vosk-model-small-es-0.42/
+    ├── voices/               (Piper, ignorado por Git, ~109 MB)
     │   ├── es_AR-daniela-high.onnx
     │   └── es_AR-daniela-high.onnx.json
     ├── workspace/            (sandbox del agente, ignorado por Git)
@@ -129,8 +146,8 @@ Construir un asistente técnico personal con las siguientes capacidades:
             ├── providers/
             │   ├── __init__.py       (ask() con 4 modos)
             │   ├── prompts.py        (SYSTEM_PROMPT centralizado)
-            │   ├── groq.py           (cliente Groq con cascada)
-            │   └── ollama.py         (cliente Ollama con cascada)
+            │   ├── groq.py           (chat() + chat_stream())
+            │   └── ollama.py         (cliente Ollama)
             ├── agent/
             │   ├── __init__.py
             │   ├── safety.py         (sandbox y denylist)
@@ -138,6 +155,7 @@ Construir un asistente técnico personal con las siguientes capacidades:
             │   └── loop.py           (bucle con tool calling)
             ├── voice/
             │   ├── __init__.py
+            │   ├── stt.py            (Vosk + sounddevice + VAD)
             │   └── tts.py            (Piper + limpiar_para_tts + fallback)
             └── ui/
                 ├── __init__.py
@@ -150,29 +168,32 @@ Construir un asistente técnico personal con las siguientes capacidades:
 
 | Proveedor | Modelo | Rol | Notas |
 | :--- | :--- | :--- | :--- |
-| Ollama (local) | qwen3:1.7b | Privacidad, offline, respaldo | ~15 tok/s. `thinking=True` no viable. Aliado del agente en tareas simples. |
-| Groq (online) | qwen/qwen3.8-27b | Motor principal de conversación y razonamiento técnico | Latencia ~70-200 ms. Tool calling fiable. |
+| Ollama (local) | qwen3:1.7b | Privacidad, offline, respaldo | ~15 tok/s. Aliado del agente. |
+| Groq (online) | qwen/qwen3.8-27b | Motor principal + streaming | Latencia ~70–200 ms (pool caliente). Tool calling fiable. |
 
 ### Modos de `ask()`
 
-- `provider="groq"` → solo Groq.
+- `provider="groq"` → solo Groq (con streaming si se llama `chat_stream`).
 - `provider="local"` → solo Ollama.
 - `provider="auto"` → intenta Groq, cae a local si falla.
 - `provider="agente"` → usa `agent.loop.run()` con tool calling.
 
+### Configuración de tokens (env vars)
+
+- `MADISON_MAX_TOKENS` (default **600**): tokens por llamada.
+- `MADISON_MAX_CONT` (default **3**): continuaciones máximas.
+- Con 600 × 3 se cubren hasta **1800 tokens** por respuesta.
+
 ### Nota sobre el plan gratuito de Groq
 
-El plan gratuito permite **1000 tokens de salida por minuto (OTPM)**.
-`providers/groq.py` y `agent/loop.py` usan `max_tokens=1000` (el máximo).
-Eso permite ~1 petición por minuto con respuestas largas. Si se excede,
-la API devuelve 429 y la UI muestra un mensaje claro sugiriendo esperar
-o cambiar a local.
+1000 OTPM. Con `max_tokens=600`:
+- ~1.6 peticiones por minuto.
+- TTFT ~1.5–2.5 s (pool caliente).
+- Si se excede, Groq devuelve 429 y la UI muestra mensaje claro.
 
 ### Proveedores abandonados
 
-- **Gemini:** probado con clave `AQ.` (formato nuevo) usando la cabecera
-  `x-goog-api-key`. Funcionó, pero se descartó por cuota muy limitada
-  (~20 peticiones/día en Flash estándar).
+- **Gemini:** cuota muy limitada (~20 peticiones/día en Flash estándar).
 
 ---
 
@@ -181,13 +202,7 @@ o cambiar a local.
 ### `providers/prompts.py`
 
 Centraliza `SYSTEM_PROMPT` y `CONTINUATION_PROMPT`. El SYSTEM_PROMPT
-distingue entre:
-
-- **Preguntas técnicas/matemáticas** → cascada (breve + opciones + ecuaciones).
-- **Preguntas casuales** → respuesta directa sin opciones.
-
-Las ecuaciones van primero en descripción verbal, luego entre `$$...$$`
-con símbolos Unicode. Prohibido LaTeX crudo.
+distingue entre preguntas técnicas (cascada) y casuales (directas).
 
 ### `providers/__init__.py` — función `ask()`
 
@@ -198,19 +213,20 @@ con símbolos Unicode. Prohibido LaTeX crudo.
         thinking: bool = False,
     ) -> str
 
-Abstracción central. El resto de Madison no sabe qué proveedor está detrás.
-Para añadir OpenAI o Anthropic, crear `providers/openai.py` con la misma
-interfaz y añadir una rama en `ask()`.
+Abstracción central. Para añadir OpenAI o Anthropic, crear
+`providers/openai.py` con la misma interfaz y una rama en `ask()`.
 
-### `providers/groq.py` y `providers/ollama.py`
+### `providers/groq.py`
 
-Ambos exponen `chat(prompt=..., messages=..., model=..., thinking=...,
-max_tokens=..., max_continuaciones=...)`. Aplican el `SYSTEM_PROMPT` de
-`prompts.py` si el llamador no inyecta uno propio.
+- `chat(prompt=..., messages=..., ...)` → respuesta completa.
+- `chat_stream(...)` → generador que emite tokens (streaming).
+- Auto-continuación si `finish_reason == "length"`.
+- `DEFAULT_MAX_TOKENS` y `DEFAULT_MAX_CONTINUACIONES` configurables por env.
 
-**Auto-continuación:** si `finish_reason == "length"` (Groq) o
-`done_reason == "length"` (Ollama), se añade el fragmento al historial y
-se pide "continúa". Hasta `max_continuaciones` veces.
+### `providers/ollama.py`
+
+Cliente Ollama con misma interfaz que Groq. Sin streaming por ahora
+(se puede añadir en una sesión posterior).
 
 ### `agent/safety.py` — sandbox
 
@@ -236,8 +252,21 @@ Todas devuelven strings legibles:
         max_rondas: int = 4,
     ) -> str
 
-Envía prompt + schemas de herramientas a Groq. Ejecuta tool_calls con
-`tools.ejecutar()`. Repite hasta respuesta final o `max_rondas`.
+Envía prompt + schemas de herramientas a Groq. Ejecuta tool_calls.
+Repite hasta respuesta final o `max_rondas`.
+
+`MAX_TOKENS_RESPUESTA` configurable por env (default 600).
+
+### `voice/stt.py` — reconocimiento de voz
+
+- Modelo Vosk `small-es` (~50 MB).
+- Captura con `sounddevice.RawInputStream` (16 kHz, mono, int16).
+- VAD usando parciales de Vosk:
+  - `CHUNK_SIZE = 2000` (0.125 s) → parciales muy responsivos.
+  - `SILENCIO_MAX_SEG = 1.0` → parar tras 1 s de silencio.
+  - `SILENCIO_INICIAL_SEG = 2.5` → abortar si no hablas en 2.5 s.
+  - `TIEMPO_MAX_SEG = 30.0` → timeout total.
+- `on_parcial` callback opcional para mostrar texto en la UI mientras hablas.
 
 ### `voice/tts.py` — síntesis de voz
 
@@ -260,27 +289,28 @@ Convierte comandos LaTeX comunes a símbolos Unicode legibles:
 - Fracciones: `\frac{a}{b}` → (a)/(b).
 - Subíndices/superíndices: `_2` → ₂, `^2` → ².
 - **Matrices**: `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` →
-  brackets Unicode alineados (⎛⎞, ⎡⎤, ││, ⎧⎫).
+  brackets Unicode alineados.
 
 ### `ui/main.py` — interfaz gráfica
 
 - **PyGObject (GTK3)** con aspecto nativo de Cinnamon.
 - Tarjeta del chat blanca redondeada sobre fondo pastel medio.
 - Fila inferior con 5 elementos independientes redondeados:
-  [Proveedor] [Entry] [Enviar] [🔊] [⚙].
+  [Proveedor] [Entry] [Enviar] [🎤] [⚙].
 - Popover del proveedor con 4 opciones coloreadas.
 - Ventana de configuración (`CENTER_ON_PARENT`) con:
   - Slider de zoom (100%–200%, pasos de 5%).
   - Dos swatches de color para el tema (morado / pinky).
 - CSS dinámico recargado al cambiar tema.
-- Etiquetas de texto con `Pango` (negrita, itálica, código, math, matrix).
+- **Voz condicional**: si entrada por 🎤 → TTS automático al finalizar.
+- **Streaming de tokens**: `_iniciar_stream_respuesta`, `_append_token`,
+  `_finalizar_stream` (para Groq).
 - Backend en hilo separado con `GLib.idle_add()` para callbacks seguros.
 
 ### Lanzadores
 
 - `~/.local/bin/madison` — script CLI (copia versionada en `scripts/`).
-- `~/.local/share/applications/madison.desktop` — entrada del menú
-  (copia versionada en `scripts/`).
+- `~/.local/share/applications/madison.desktop` — entrada del menú.
 
 ---
 
@@ -290,9 +320,36 @@ Convierte comandos LaTeX comunes a símbolos Unicode legibles:
 
     madison
 
-### Probar el TTS
+### Configurar tokens (opcional)
+
+    # Default: 600 × 3
+    madison
+
+    # Respuestas más largas
+    MADISON_MAX_TOKENS=750 MADISON_MAX_CONT=4 madison
+
+### Probar el STT aislado
+
+    PYTHONPATH=src python -m madison.voice.stt
+
+### Probar el TTS aislado
 
     PYTHONPATH=src python -m madison.voice.tts "La integral triple de x es igual a..."
+
+### Probar el streaming del LLM (consola)
+
+    PYTHONPATH=src python -c "
+    import time
+    from madison.providers.groq import chat_stream
+    t0 = time.time()
+    primer = None
+    for tok in chat_stream('Explica qué es un transistor'):
+        if primer is None:
+            primer = time.time() - t0
+            print(f'[primer token: {primer:.3f}s]')
+        print(tok, end='', flush=True)
+    print(f'[total: {time.time()-t0:.2f}s]')
+    "
 
 ### Probar el sandbox
 
@@ -301,17 +358,6 @@ Convierte comandos LaTeX comunes a símbolos Unicode legibles:
 ### Probar el agente
 
     PYTHONPATH=src python -c "from madison.agent.loop import run; print(run('Lee prueba.txt'))"
-
-### Probar un proveedor
-
-    # Groq
-    PYTHONPATH=src python -c "from madison.providers.groq import chat; print(chat('Hola'))"
-
-    # Ollama local
-    PYTHONPATH=src python -c "from madison.providers.ollama import chat; print(chat('Hola'))"
-
-    # Enrutamiento
-    PYTHONPATH=src python -c "from madison.providers import ask; print(ask('Hola'))"
 
 ### Probar el conversor LaTeX
 
@@ -325,7 +371,8 @@ Convierte comandos LaTeX comunes a símbolos Unicode legibles:
 
     sudo apt update
     sudo apt install -y git python3.13-venv python3-gi python3-gi-cairo \
-        gir1.2-gtk-3.0 speech-dispatcher-utils fonts-noto-core fonts-noto-math
+        gir1.2-gtk-3.0 speech-dispatcher-utils libportaudio2 \
+        fonts-noto-core fonts-noto-math
 
 ### Crear venv con acceso a PyGObject
 
@@ -339,8 +386,10 @@ Convierte comandos LaTeX comunes a símbolos Unicode legibles:
     python-dotenv>=1.0.0
     ollama>=0.4.0
     piper-tts>=1.2.0
+    vosk>=0.3.45
+    sounddevice>=0.5.0
 
-### Modelos locales
+### Modelos locales (Ollama)
 
     ollama pull qwen3:1.7b
 
@@ -350,6 +399,14 @@ Convierte comandos LaTeX comunes a símbolos Unicode legibles:
     cd ~/madison/voices
     wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx" -O es_AR-daniela-high.onnx
     wget -c "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/es/es_AR/daniela/high/es_AR-daniela-high.onnx.json" -O es_AR-daniela-high.onnx.json
+
+### Modelo Vosk (STT)
+
+    mkdir -p ~/madison/models
+    cd ~/madison/models
+    wget -c "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
+    unzip -q vosk-model-small-es-0.42.zip
+    rm vosk-model-small-es-0.42.zip
 
 ### Claves API
 
@@ -368,7 +425,6 @@ No se guardan en el repositorio. En archivo `.env` local (ignorado por Git):
 - El venv se crea con `--system-site-packages` (obligatorio para PyGObject).
 - Verificar cada proveedor antes de escribir código que lo use.
 - Avanzar por etapas, comprobando cada una antes de la siguiente.
-- El thinking local (Qwen3 1.7B) no se usa: demasiado lento en este hardware.
 - Los comandos van en la terminal; el código Python va en archivos `.py`
   o dentro de `python -c "..."`. Nunca pegar Python suelto en bash.
 - Para heredocs grandes, usar delimitador `FIN_README`.
@@ -400,41 +456,57 @@ No se guardan en el repositorio. En archivo `.env` local (ignorado por Git):
 - `a5f13af` Cascada y auto-continuación en `ollama.py`.
 - `3ceb6ce` Cascada y auto-continuación en `groq.py`.
 - `e9d4ce5` Auto-continuación en respuesta final del agente.
-- `3ad50f4` Renderizar markdown (negritas, cursivas, código).
-- (siguientes) Prompts centralizados, LaTeX→Unicode con matrices,
-  cascada condicional, UI con tarjetas y popover de proveedor.
+- `3ad50f4` Renderizar markdown.
+- `642c01e` Prompts centralizados y cascada condicional.
+- `720974d` `limpiar_para_tts`.
+- `734aeff` Conversor LaTeX → Unicode.
+- `9b93421` UI con tarjetas, popover, tema en config y zoom.
+- `99d66a6` README actualizado con PyGObject.
+- `d793469` Icono de micrófono y engrane config.
+- `21034ce` Añadir vosk y sounddevice.
+- `0e1dda3` STT con Vosk y voz condicional.
+- `1ee25da` `max_tokens` y continuaciones configurables (600×3).
+- `stt.py` Optimización de latencia (chunks 2000, silencio 1.0).
 
 ---
 
 ## 11. Roadmap (siguiente sesiones)
 
-1. **Pestañas múltiples de chat** (hasta 4) con historial independiente.
-2. **Persistencia SQLite** para recordar conversaciones entre sesiones.
-3. **Separar visualización (100 mensajes) de contexto (20).**
-4. **Botón "cambiar a local"** al detectar 429 (automatizar).
-5. **Herramienta `escribir_archivo`** con diálogo GTK de confirmación.
-6. **Herramienta `listar_directorio`.**
-7. **`leer_pdf`** con pypdf o Docling.
-8. **STT con botón de micrófono** (Vosk o whisper.cpp).
-9. **Voz condicional** (responder por audio solo si entrada es por voz).
-10. **Streaming de respuestas** (token a token, reduce latencia percibida).
-11. **KiCad vía servidor MCP.**
-12. **Tests con `pytest`.**
-13. **Memoria persistente / RAG** para conversaciones largas.
+1. **Streaming en la UI**: `chat_stream()` consumido por `ui/main.py`
+   con `GLib.idle_add`. (En curso).
+2. **Chunking semántico del TTS**: audio empieza al detectar primera frase
+   completa. Primer audio en ~600–900 ms.
+3. **Streaming del LLM en Ollama**: paridad con Groq.
+4. **Pestañas múltiples de chat** (hasta 4) con historial independiente.
+5. **Persistencia SQLite** para recordar conversaciones entre sesiones.
+6. **Separar visualización (100 mensajes) de contexto (20).**
+7. **Botón "cambiar a local"** al detectar 429.
+8. **`escribir_archivo`** con diálogo GTK de confirmación.
+9. **`listar_directorio`.**
+10. **`leer_pdf`** con pypdf o Docling.
+11. **Wake word "MADISON"** (openWakeWord o Porcupine).
+12. **KiCad vía servidor MCP.**
+13. **Tests con `pytest`.**
 
 ---
 
 ## 12. Limitaciones conocidas
 
-- **Groq free tier:** 1000 OTPM. `max_tokens=1000` permite ~1 petición por
-  minuto con respuestas largas. Para conversación normal, alternar con
-  Ollama local.
+- **Groq free tier:** 1000 OTPM. Con 600 tokens/llamada, ~1.6 peticiones
+  por minuto. Si se excede, 429.
+- **Cold start de Groq:** la primera petición tras minutos de inactividad
+  tarda ~5 s en dar el primer token. Las siguientes, ~400 ms.
 - **Ollama `thinking=True`:** >40 s y no completa en este hardware.
 - **Qwen3 1.7B local:** capacidad limitada. Bueno para tareas auxiliares.
 - **Historial limitado a 20 mensajes:** sin persistencia entre sesiones.
 - **Agente solo lee, no escribe** todavía.
-- **Sin búsqueda web:** el modelo responde con conocimiento interno.
+- **Sin búsqueda web.**
 - **PyGObject requiere `--system-site-packages`.**
+- **STT small-es:** puede fallar en términos técnicos ("transistor" →
+  "transitor"). Si es muy molesto, cambiar a `vosk-model-es-0.42`
+  (~1.4 GB, más preciso pero más lento).
+- **El TTS no se cancela al pulsar 🎤:** ambos sonidos se superponen.
+  Cancelación del TTS es un hito extra.
 - **Matrices con contenido muy ancho** pueden verse desalineadas.
 - **`\frac{1}{2}` → `(1)/(2)`**, no `½`. Cosmético.
 
@@ -449,7 +521,7 @@ No se guardan en el repositorio. En archivo `.env` local (ignorado por Git):
 - **Iteración honesta:** hitos pequeños, probados, commiteados.
 - **Nativo cuando importa:** GTK3 para respetar el tema del sistema.
 - **UX pensada:** cascada solo para preguntas técnicas, respuestas casuales
-  sin tutoriales forzados.
+  sin tutoriales forzados, voz condicional (no molesta con audio si escribes).
 
 ---
 
