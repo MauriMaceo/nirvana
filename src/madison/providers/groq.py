@@ -32,12 +32,10 @@ load_dotenv(dotenv_path=_ENV_PATH)
 # Modelo por defecto para tareas técnicas.
 DEFAULT_MODEL = "qwen/qwen3.8-27b"
 
-# Límite por llamada individual. 1000 es el máximo del plan gratuito.
-DEFAULT_MAX_TOKENS = 1000
-
-# Cuántas veces pedir "continúa" si la respuesta se corta.
-# Con 2 continuaciones, la respuesta puede llegar a ~3000 tokens.
-DEFAULT_MAX_CONTINUACIONES = 2
+# Configurables por variable de entorno.
+# Default: 600 × 3 = hasta 1800 tokens por respuesta.
+DEFAULT_MAX_TOKENS = int(os.getenv("MADISON_MAX_TOKENS", "600"))
+DEFAULT_MAX_CONTINUACIONES = int(os.getenv("MADISON_MAX_CONT", "3"))
 
 # System prompt que estructura las respuestas en cascada:
 # 1. Explicación breve (idea fundamental)
@@ -163,6 +161,69 @@ def chat(
     )
     return texto_completo
 
+from collections.abc import Iterator
+
+
+def chat_stream(
+    prompt: str | None = None,
+    messages: list[dict] | None = None,
+    model: str = DEFAULT_MODEL,
+    thinking: bool = False,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    max_continuaciones: int = DEFAULT_MAX_CONTINUACIONES,
+) -> Iterator[str]:
+    """Como chat(), pero devuelve tokens a medida que llegan.
+
+    Útil para mostrar la respuesta en la UI en tiempo real. Mantiene la
+    auto-continuación: si la respuesta se corta, pide "continúa" y sigue
+    emitiendo tokens del siguiente fragmento.
+
+    Args:
+        prompt, messages, model, thinking, max_tokens, max_continuaciones:
+            mismos parámetros que chat().
+
+    Yields:
+        Fragmentos de texto (tokens o grupos de tokens) en orden.
+    """
+    mensajes = _preparar_mensajes(prompt, messages)
+    client = _get_client()
+
+    for intento in range(max_continuaciones + 1):
+        kwargs = {
+            "model": model,
+            "messages": mensajes,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        if not thinking:
+            kwargs["reasoning_effort"] = "none"
+
+        stream = client.chat.completions.create(**kwargs)
+        fragmento_actual = ""
+        finish_reason = ""
+
+        for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta.content
+            if delta:
+                fragmento_actual += delta
+                yield delta
+            if chunk.choices[0].finish_reason:
+                finish_reason = chunk.choices[0].finish_reason
+
+        if finish_reason != "length":
+            return
+
+        if intento >= max_continuaciones:
+            yield (
+                f"\n\n[⚠️ Respuesta cortada tras {max_continuaciones + 1} "
+                f"llamadas de {max_tokens} tokens. Pide 'continúa' para seguir.]"
+            )
+            return
+
+        mensajes.append({"role": "assistant", "content": fragmento_actual})
+        mensajes.append({"role": "user", "content": CONTINUATION_PROMPT})
 
 if __name__ == "__main__":
     import sys

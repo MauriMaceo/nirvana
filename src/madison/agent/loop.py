@@ -7,13 +7,14 @@ Se limita a max_rondas para evitar bucles infinitos.
 from __future__ import annotations
 
 import json
+import os
 
 from ..providers.groq import _get_client, DEFAULT_MODEL
 from . import tools as _tools
 
 
 MAX_RONDAS = 4
-MAX_TOKENS_RESPUESTA = 1000  # límite por llamada para no exceder el OTPM de Groq
+MAX_TOKENS_RESPUESTA = int(os.getenv("MADISON_MAX_TOKENS", "600"))
 
 
 def run(
