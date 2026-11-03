@@ -35,3 +35,4 @@ models/
 *apikey*
 *.bak
 workspace/
+voices/
