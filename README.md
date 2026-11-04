@@ -528,3 +528,28 @@ No se guardan en el repositorio. En archivo `.env` local (ignorado por Git):
 ## 14. Licencia
 
 Pendiente de definir.
+
+---
+
+## 15. Estado tras sesión de optimización (noviembre 2026)
+
+### Logros del día
+
+- **STT con Vosk** funcionando: micrófono ALC3204, transcripción en ~1.2 s.
+- **Voz condicional**: entrada por 🎤 → respuesta en audio; entrada por texto → solo texto.
+- **Streaming de tokens** con Groq: primer token en ~150–400 ms (pool caliente).
+- **`max_tokens` configurable** por env var: `MADISON_MAX_TOKENS` (default 600), `MADISON_MAX_CONT` (default 3).
+- **LaTeX mejorado**: `\text{}`, `\arg`, `\max`, `\min`, `\log`, `\mathbb{R}`, `\operatorname{}` convertidos a Unicode.
+- **Optimización STT**: CHUNK_SIZE=2000 (0.125 s), SILENCIO_MAX=1.0 s, SILENCIO_INICIAL=2.5 s.
+- **TTS con prosodia rápida**: `length_scale=0.9`, `noise_scale=0.4`, `noise_w=0.85`.
+
+### Experimentos probados y revertidos
+
+- **Chunking semántico del TTS**: se probó dividir la respuesta en frases y sintetizar cada una por separado con pre-síntesis en paralelo. El resultado fue audio fragmentado y con pausas entre frases. Se revirtió a **síntesis completa** (audio continuo, 2–3 s de latencia inicial).
+- **Lección**: para conversación fluida, la síntesis completa pesa más que la latencia inicial reducida.
+
+### Pendiente / conocido
+
+- **LaTeX durante el streaming**: las ecuaciones se ven crudas (`$$\text{...}$$`) mientras el streaming está en curso. Se procesan correctamente al terminar `_finalizar_stream`. Una mejora futura sería procesar markdown incrementalmente.
+- **Latencia de audio**: ~2–3 s desde que callas hasta el primer audio (STT 1.2 s + streaming completo + síntesis Piper). Se puede mejorar con Piper en modo servidor persistente.
+- **Chunking revertido**: si se retoma, requiere un enfoque diferente (p. ej., acumular frases más largas o usar `piper --output_raw` para streaming de audio real).
