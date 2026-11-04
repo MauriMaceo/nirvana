@@ -3,7 +3,8 @@
 Incluye:
 - Chat con Markdown, ecuaciones y matrices.
 - Botón de micrófono con STT (Vosk) y VAD.
-- Voz condicional: si entrada por 🎤 → responde por audio.
+- Voz condicional: si entrada por 🎤 → responde por audio (síntesis completa, sin chunking).
+- Streaming de tokens con Groq (chat_stream).
 - Botón de configuración con engrane Unicode.
 """
 
@@ -19,6 +20,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 from ..agent.loop import run as run_agent
 from ..providers import ask
+from ..providers.groq import chat_stream
 from ..voice.tts import hablar
 from .latex import latex_a_unicode, contiene_latex
 
@@ -64,8 +66,10 @@ class MadisonApp(Gtk.Window):
         self._config_win = None
         self._config_swatches: dict[str, Gtk.Button] = {}
         self._provider_popover: Gtk.Popover | None = None
-        # Instancia STT perezosa (se inicializa al primer uso)
         self._stt = None
+        # Estado del streaming
+        self._stream_start_mark = None
+        self._stream_texto = ""
 
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(
@@ -472,7 +476,7 @@ class MadisonApp(Gtk.Window):
         """
         self.css.load_from_data(css.encode("utf-8"))
 
-    # --- Envío de texto ---
+    # --- Envío ---
     def on_send(self, widget) -> None:
         if self.en_proceso or self.grabando:
             return
@@ -496,6 +500,10 @@ class MadisonApp(Gtk.Window):
         self.btn_mic.set_sensitive(False)
         self.status.set_markup("<i>Pensando...</i>")
 
+        # Si es Groq, preparamos el buffer para streaming.
+        if provider == "groq":
+            self._iniciar_stream_respuesta()
+
         threading.Thread(
             target=self._consultar,
             args=(provider, modo_voz),
@@ -506,8 +514,25 @@ class MadisonApp(Gtk.Window):
         try:
             if provider == "agente":
                 respuesta = run_agent(messages=self.historial)
-            else:
-                respuesta = ask(messages=self.historial, provider=provider)
+                GLib.idle_add(self._mostrar_respuesta, respuesta, modo_voz)
+                return
+
+            if provider == "groq":
+                buffer: list[str] = []
+                try:
+                    for token in chat_stream(messages=self.historial):
+                        buffer.append(token)
+                        GLib.idle_add(self._append_token, token)
+                except Exception as e:
+                    GLib.idle_add(self._on_stream_error, e)
+                    return
+
+                respuesta = "".join(buffer)
+                GLib.idle_add(self._finalizar_stream, respuesta, modo_voz)
+                return
+
+            # local o auto: sin streaming.
+            respuesta = ask(messages=self.historial, provider=provider)
             GLib.idle_add(self._mostrar_respuesta, respuesta, modo_voz)
         except Exception as e:
             GLib.idle_add(self._mostrar_error, e)
@@ -520,7 +545,6 @@ class MadisonApp(Gtk.Window):
         self._append_markdown(respuesta, self.tag_assistant)
         self._append("\n\n", self.tag_assistant)
         self._finalizar()
-        # Voz condicional: solo si la entrada fue por micrófono
         if modo_voz:
             try:
                 hablar(respuesta, esperar=False)
@@ -536,6 +560,58 @@ class MadisonApp(Gtk.Window):
         self.btn_send.set_sensitive(True)
         self.btn_mic.set_sensitive(True)
         self.status.set_markup("<i></i>")
+
+    # --- Streaming ---
+    def _iniciar_stream_respuesta(self) -> None:
+        """Prepara el buffer para el streaming del LLM."""
+        self._append("Madison: ", self.tag_assistant)
+        end = self.buffer.get_end_iter()
+        self._stream_start_mark = self.buffer.create_mark(
+            None, end, left_gravity=True,
+        )
+        self._stream_texto = ""
+
+    def _append_token(self, token: str) -> None:
+        """Añade un token al buffer durante el streaming."""
+        if not self._stream_texto:
+            self.status.set_markup("<i>Escribiendo...</i>")
+        self._stream_texto += token
+        self.buffer.insert_with_tags(
+            self.buffer.get_end_iter(), token, self.tag_assistant,
+        )
+        GLib.idle_add(self._scroll_to_end)
+
+    def _finalizar_stream(self, respuesta: str, modo_voz: bool) -> None:
+        """Reemplaza el texto plano del stream por markdown formateado."""
+        if self._stream_start_mark is not None:
+            start_iter = self.buffer.get_iter_at_mark(self._stream_start_mark)
+            end_iter = self.buffer.get_end_iter()
+            self.buffer.delete(start_iter, end_iter)
+            self.buffer.delete_mark(self._stream_start_mark)
+            self._stream_start_mark = None
+        self._stream_texto = ""
+
+        self._append_markdown(respuesta, self.tag_assistant)
+        self._append("\n\n", self.tag_assistant)
+
+        self.ultima_respuesta = respuesta
+        self.historial.append({"role": "assistant", "content": respuesta})
+        self._trim_historial()
+        self._finalizar()
+
+        if modo_voz:
+            try:
+                hablar(respuesta, esperar=False)
+            except Exception:
+                pass
+
+    def _on_stream_error(self, e: Exception) -> None:
+        """Maneja un error durante el streaming."""
+        if self._stream_start_mark is not None:
+            self.buffer.delete_mark(self._stream_start_mark)
+            self._stream_start_mark = None
+        self._stream_texto = ""
+        self._mostrar_error(e)
 
     # --- Micrófono / STT ---
     def on_mic(self, widget) -> None:
@@ -561,7 +637,6 @@ class MadisonApp(Gtk.Window):
             GLib.idle_add(self._on_stt_error, e)
 
     def _on_parcial(self, texto: str) -> None:
-        # Mostrar en la barra de estado el texto parcial mientras se habla.
         if texto:
             self.status.set_markup(f"<i>🎤 {texto}</i>")
 
