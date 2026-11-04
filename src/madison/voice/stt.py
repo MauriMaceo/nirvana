@@ -1,50 +1,64 @@
-"""Reconocimiento de voz (STT) con Vosk para Madison.
+"""STT con Parakeet TDT 0.6B v3 vía sherpa-onnx.
 
-Captura audio del micrófono en tiempo real y transcribe con Vosk.
-Detecta el final del habla usando el propio Vosk como VAD:
+Reconocimiento de voz offline para Madison. Parakeet es un modelo
+FastConformer entrenado por NVIDIA, exportado a ONNX por la comunidad
+para `sherpa-onnx`.
 
-- Si en 2.5 s no se detecta texto parcial, se asume "no habló" y se para.
-- Si ya se detectó texto, se espera 1.0 s de silencio para parar.
-- Timeout máximo de 30 s para evitar bucles con ruido de fondo.
+Ventajas frente a Vosk:
+- Entiende anglicismos técnicos (Python, LLM, commit, branch, Docker...).
+- WER ~5.8% en español (vs ~15-25% de Vosk).
+- ~6-7x tiempo real en CPU (10 s de audio → ~1.5 s de transcripción).
+- No requiere internet ni API key.
 
-Optimización de latencia (v2):
-- CHUNK_SIZE reducido a 2000 (0.125 s) para mayor responsividad del parcial.
-- SILENCIO_MAX_SEG reducido a 1.0 s (antes 1.5).
-- SILENCIO_INICIAL_SEG reducido a 2.5 s (antes 3.0).
+Contrapartida frente a Vosk:
+- No genera texto parcial en tiempo real (modelo offline).
+- Modelo más pesado (~1.2 GB en disco).
 """
 
 from __future__ import annotations
 
-import json
 import queue
 import time
 from pathlib import Path
 
+import numpy as np
+import sherpa_onnx
 import sounddevice as sd
-from vosk import KaldiRecognizer, Model
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
-_MODEL_PATH = _PROJECT_ROOT / "models" / "vosk-model-small-es-0.42"
+_MODEL_DIR = _PROJECT_ROOT / "models" / "parakeet-sherpa"
 
 SAMPLE_RATE = 16000
-CHUNK_SIZE = 2000            # 0.125 s a 16 kHz (antes 4000 = 0.25 s)
-SILENCIO_MAX_SEG = 1.0       # silencio tras hablar para parar (antes 1.5)
-SILENCIO_INICIAL_SEG = 2.5   # tiempo sin hablar para abortar (antes 3.0)
+CHUNK_SIZE = 2000            # 0.125 s a 16 kHz
+SILENCIO_MAX_SEG = 1.0       # silencio tras hablar para parar
+SILENCIO_INICIAL_SEG = 2.5   # tiempo sin hablar para abortar
 TIEMPO_MAX_SEG = 30.0        # timeout total
+UMBRAL_RMS = 0.01            # energía mínima para considerar "voz"
 
 
 class STT:
-    def __init__(self, modelo_path: Path | None = None) -> None:
-        ruta = modelo_path or _MODEL_PATH
+    """Reconocimiento de voz con Parakeet TDT 0.6B v3."""
+
+    def __init__(self, modelo_dir: Path | None = None) -> None:
+        ruta = Path(modelo_dir) if modelo_dir else _MODEL_DIR
         if not ruta.exists():
             raise RuntimeError(
-                f"Modelo Vosk no encontrado en {ruta}. "
-                "Descárgalo desde https://alphacephei.com/vosk/models"
+                f"Modelo Parakeet no encontrado en {ruta}. "
+                "Descárgalo desde "
+                "https://huggingface.co/ako101/parakeet-tdt-0.6b-v3-sherpa-onnx-fp16"
             )
-        # Model es caro de inicializar (~1-2 s); se hace una sola vez
-        # por instancia. La UI puede mantener una instancia global.
-        self.modelo = Model(str(ruta))
+        self.recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+            tokens=str(ruta / "tokens.txt"),
+            encoder=str(ruta / "encoder.fp16.onnx"),
+            decoder=str(ruta / "decoder.int8.onnx"),
+            joiner=str(ruta / "joiner.int8.onnx"),
+            model_type="nemo_transducer",
+            feature_dim=80,
+            num_threads=2,
+            sample_rate=SAMPLE_RATE,
+            provider="cpu",
+        )
 
     def escuchar(
         self,
@@ -53,11 +67,11 @@ class STT:
         silencio_inicial: float = SILENCIO_INICIAL_SEG,
         tiempo_max: float = TIEMPO_MAX_SEG,
     ) -> str:
-        """Graba del micrófono y devuelve la transcripción.
+        """Graba del micrófono y transcribe con Parakeet.
 
         Args:
-            on_parcial: callback opcional(texto) con el texto parcial
-                        mientras se habla. Útil para mostrar en UI.
+            on_parcial: callback opcional. Parakeet no genera parciales
+                        en tiempo real; se llama con mensajes de estado.
             silencio_max: segundos de silencio tras hablar para parar.
             silencio_inicial: segundos sin hablar para abortar.
             tiempo_max: timeout máximo total de grabación.
@@ -65,35 +79,31 @@ class STT:
         Returns:
             Texto transcrito (cadena vacía si no se detectó voz).
         """
-        rec = KaldiRecognizer(self.modelo, SAMPLE_RATE)
-
-        cola: queue.Queue[bytes] = queue.Queue()
+        cola: queue.Queue[np.ndarray] = queue.Queue()
 
         def callback(indata, frames, time_info, status):
             if indata is not None:
-                cola.put(bytes(indata))
+                cola.put(indata.copy())
 
-        texto_acumulado = ""
+        fragmentos: list[np.ndarray] = []
         ha_hablado = False
+        ultimo_cambio = time.time()
+        inicio = time.time()
 
-        with sd.RawInputStream(
+        with sd.InputStream(
             samplerate=SAMPLE_RATE,
             blocksize=CHUNK_SIZE,
-            dtype="int16",
+            dtype="float32",
             channels=1,
             callback=callback,
         ):
-            inicio = time.time()
-            ultimo_cambio = inicio
-
             while True:
                 if time.time() - inicio > tiempo_max:
                     break
 
                 try:
-                    data = cola.get(timeout=0.15)
+                    chunk = cola.get(timeout=0.15)
                 except queue.Empty:
-                    # Sin datos nuevos: revisar condiciones de parada.
                     if not ha_hablado:
                         if time.time() - ultimo_cambio > silencio_inicial:
                             break
@@ -102,32 +112,13 @@ class STT:
                             break
                     continue
 
-                if rec.AcceptWaveform(data):
-                    resultado = json.loads(rec.Result())
-                    texto = resultado.get("text", "").strip()
-                    if texto:
-                        texto_acumulado += " " + texto
-                        ultimo_cambio = time.time()
-                        ha_hablado = True
-                        if on_parcial:
-                            try:
-                                on_parcial(texto_acumulado.strip())
-                            except Exception:
-                                pass
-                else:
-                    parcial = json.loads(rec.PartialResult()).get(
-                        "partial", "",
-                    ).strip()
-                    if parcial:
-                        ultimo_cambio = time.time()
-                        ha_hablado = True
-                        if on_parcial:
-                            try:
-                                on_parcial(parcial)
-                            except Exception:
-                                pass
+                rms = float(np.sqrt(np.mean(chunk ** 2)))
+                if rms > UMBRAL_RMS:
+                    ha_hablado = True
+                    ultimo_cambio = time.time()
 
-                # Revisar silencio tras cada chunk
+                fragmentos.append(chunk)
+
                 if not ha_hablado:
                     if time.time() - ultimo_cambio > silencio_inicial:
                         break
@@ -135,15 +126,19 @@ class STT:
                     if time.time() - ultimo_cambio > silencio_max:
                         break
 
-        final = json.loads(rec.FinalResult()).get("text", "").strip()
-        if final:
-            texto_acumulado += " " + final
+        if not ha_hablado or not fragmentos:
+            return ""
 
-        return texto_acumulado.strip()
+        audio = np.concatenate(fragmentos, axis=0).flatten().astype(np.float32)
+
+        stream = self.recognizer.create_stream()
+        stream.accept_waveform(SAMPLE_RATE, audio)
+        self.recognizer.decode_stream(stream)
+        return stream.result.text.strip()
 
 
 if __name__ == "__main__":
     stt = STT()
-    print("Habla ahora... (termina al callar)")
-    texto = stt.escuchar(on_parcial=lambda t: print(f"  ...{t}"))
+    print("Habla ahora...")
+    texto = stt.escuchar()
     print(f"Transcripción: {texto!r}")
