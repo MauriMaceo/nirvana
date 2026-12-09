@@ -1,0 +1,5 @@
+#!/bin/bash
+# Lanzador de Artificial Nirvana
+cd ~/madison || exit 1
+source .venv/bin/activate
+PYTHONPATH=src exec python -m artificial_nirvana "$@"

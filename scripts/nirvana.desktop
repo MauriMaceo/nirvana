@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Artificial Nirvana
+GenericName=Asistente de IA
+Comment=Asistente conversacional modular con voz y APIs configurables
+Exec=/home/mauri/.local/bin/nirvana
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;Development;
+Keywords=IA;AI;asistente;nirvana;artificial;
+StartupNotify=true

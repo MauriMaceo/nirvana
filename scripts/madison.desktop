@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Madison
+Name=Artificial Nirvana (heredado)
 GenericName=Asistente de IA
-Comment=Asistente personal de inteligencia artificial
+Comment=Lanzador heredado de Madison; se mantiene como alias temporal
 Exec=/home/mauri/.local/bin/madison
 Icon=utilities-terminal
 Terminal=false
 Categories=Utility;Development;
-Keywords=IA;AI;asistente;madison;
+Keywords=IA;AI;asistente;nirvana;madison;
 StartupNotify=true

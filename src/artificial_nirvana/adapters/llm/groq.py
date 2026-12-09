@@ -1,0 +1,133 @@
+"""Adaptador de Groq para el puerto ``ChatModel``.
+
+Mantiene el cliente HTTP caliente (pool de conexiones reutilizado) y la
+auto-continuación cuando la respuesta se corta por el límite de tokens.
+No inyecta ningún system prompt: eso es responsabilidad del núcleo.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator, Sequence
+
+from ...config import resolve_api_key
+from ...core.models import LLMSettings, Message
+from ...core.prompt import CONTINUATION_PROMPT
+
+KNOWN_MODELS = (
+    "qwen/qwen3.8-27b",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+)
+
+
+class GroqChatModel:
+    """Cliente Groq con streaming y continuaciones automáticas."""
+
+    def __init__(
+        self,
+        model: str = "qwen/qwen3.8-27b",
+        *,
+        api_key: str = "",
+        base_url: str = "",
+        max_tokens: int = 600,
+        max_continuations: int = 3,
+        thinking: bool = False,
+        timeout: float = 60.0,
+    ) -> None:
+        self.model = model
+        self.api_key = api_key
+        self.base_url = base_url
+        self.max_tokens = max_tokens
+        self.max_continuations = max_continuations
+        self.thinking = thinking
+        self.timeout = timeout
+        self._client = None
+        self._client_lock = threading.Lock()
+
+    def _get_client(self):
+        if self._client is not None:
+            return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            key = resolve_api_key(
+                LLMSettings(provider="groq", api_key=self.api_key)
+            )
+            if not key:
+                raise RuntimeError(
+                    "No hay clave de Groq. Configúrala en Ajustes ⚙ o define "
+                    "GROQ_API_KEY en el entorno o en el archivo .env."
+                )
+            from groq import Groq
+
+            kwargs = {"api_key": key, "timeout": self.timeout, "max_retries": 0}
+            if self.base_url:
+                kwargs["base_url"] = self.base_url
+            self._client = Groq(**kwargs)
+            return self._client
+
+    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+        msgs = [self._as_dict(m) for m in messages]
+        client = self._get_client()
+
+        texto_completo = ""
+        for intento in range(self.max_continuations + 1):
+            stream = self._create_stream(client, msgs)
+            fragmento = ""
+            finish_reason = ""
+
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content
+                if delta:
+                    fragmento += delta
+                    texto_completo += delta
+                    yield delta
+                if chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
+
+            if finish_reason != "length":
+                return
+
+            if intento >= self.max_continuations:
+                yield (
+                    f"\n\n[La respuesta se cortó tras "
+                    f"{self.max_continuations + 1} llamadas de "
+                    f"{self.max_tokens} tokens. Pide «continúa» para seguir.]"
+                )
+                return
+
+            msgs.append({"role": "assistant", "content": fragmento})
+            msgs.append({"role": "user", "content": CONTINUATION_PROMPT})
+
+    def complete(self, messages: Sequence[Message]) -> str:
+        return "".join(self.stream(messages))
+
+    def _create_stream(self, client, messages: list[dict]):
+        kwargs = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": self.max_tokens,
+            "stream": True,
+        }
+        if not self.thinking:
+            kwargs["reasoning_effort"] = "none"
+        try:
+            return client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            # Algunos modelos no aceptan reasoning_effort. Reintentar sin
+            # él mantiene el adaptador útil para más modelos.
+            if "reasoning_effort" in str(exc).lower():
+                kwargs.pop("reasoning_effort", None)
+                return client.chat.completions.create(**kwargs)
+            raise
+
+    @staticmethod
+    def _as_dict(message: Message | dict) -> dict:
+        if isinstance(message, Message):
+            return message.as_dict()
+        return dict(message)

@@ -1,5 +1,3 @@
 #!/bin/bash
-# Lanzador de la UI de Madison
-cd ~/madison || exit 1
-source .venv/bin/activate
-PYTHONPATH=src exec python -m madison.ui.main "$@"
+# Shim temporal: Madison ahora se llama Artificial Nirvana.
+exec "$(dirname "$0")/nirvana" "$@"

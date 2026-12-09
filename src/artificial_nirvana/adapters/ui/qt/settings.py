@@ -1,0 +1,280 @@
+"""Diálogo de ajustes: nombre, voz, género y modelo conversacional."""
+
+from __future__ import annotations
+
+import copy
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ....core.models import (
+    GENDER_LABELS,
+    GENDERS,
+    LANGUAGE_LABELS,
+    LANGUAGES,
+    AppConfig,
+    Voice,
+)
+from ....config import VoiceCatalog
+
+
+class SettingsDialog(QDialog):
+    """Editor de la configuración persistente."""
+
+    preview_requested = Signal(str)
+
+    def __init__(
+        self,
+        config: AppConfig,
+        catalog: VoiceCatalog,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Ajustes de Artificial Nirvana")
+        self.setModal(True)
+        self.setMinimumWidth(560)
+
+        self._config = copy.deepcopy(config)
+        self._catalog = catalog
+        self._result_config: AppConfig | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        root.addWidget(self._build_identity_group())
+        root.addWidget(self._build_model_group())
+        root.addWidget(self._build_voice_group())
+        root.addWidget(self._build_appearance_group())
+
+        note = QLabel(
+            "La configuración se guarda en un TOML local. La clave API "
+            "queda en tu equipo con permisos restringidos; si la dejas "
+            "vacía se usa GROQ_API_KEY del entorno."
+        )
+        note.setObjectName("FieldHint")
+        note.setWordWrap(True)
+        root.addWidget(note)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Guardar")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+        self._load_values()
+
+    # --- construcción --------------------------------------------------
+
+    def _build_identity_group(self) -> QGroupBox:
+        group = QGroupBox("Asistente")
+        form = QFormLayout(group)
+        form.setContentsMargins(10, 12, 10, 8)
+        form.setSpacing(9)
+
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("Nirvana")
+        form.addRow("Nombre", self.name_edit)
+
+        self.language_combo = QComboBox()
+        for code in LANGUAGES:
+            self.language_combo.addItem(LANGUAGE_LABELS.get(code, code), code)
+        self.language_combo.currentIndexChanged.connect(
+            lambda _: self._refresh_voices()
+        )
+        form.addRow("Idioma", self.language_combo)
+
+        self.gender_combo = QComboBox()
+        for code in GENDERS:
+            self.gender_combo.addItem(GENDER_LABELS.get(code, code), code)
+        self.gender_combo.currentIndexChanged.connect(
+            lambda _: self._refresh_voices()
+        )
+        form.addRow("Género de la voz", self.gender_combo)
+
+        return group
+
+    def _build_model_group(self) -> QGroupBox:
+        group = QGroupBox("Modelo conversacional")
+        form = QFormLayout(group)
+        form.setContentsMargins(10, 12, 10, 8)
+        form.setSpacing(9)
+
+        self.provider_combo = QComboBox()
+        self.provider_combo.addItem("Groq", "groq")
+        form.addRow("Proveedor", self.provider_combo)
+
+        self.model_combo = QComboBox()
+        self.model_combo.setEditable(True)
+        from ....adapters.llm.groq import KNOWN_MODELS
+
+        for model in KNOWN_MODELS:
+            self.model_combo.addItem(model)
+        form.addRow("Modelo", self.model_combo)
+
+        self.api_key_edit = QLineEdit()
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_edit.setPlaceholderText(
+            "Usar GROQ_API_KEY del entorno si se deja vacía"
+        )
+        form.addRow("Clave API", self.api_key_edit)
+
+        return group
+
+    def _build_voice_group(self) -> QGroupBox:
+        group = QGroupBox("Voz")
+        form = QFormLayout(group)
+        form.setContentsMargins(10, 12, 10, 8)
+        form.setSpacing(9)
+
+        voice_row = QHBoxLayout()
+        voice_row.setSpacing(8)
+        self.voice_combo = QComboBox()
+        self.voice_combo.setMinimumWidth(300)
+        self.voice_combo.currentIndexChanged.connect(self._update_preview_state)
+        voice_row.addWidget(self.voice_combo, 1)
+        self.preview_btn = QPushButton("Probar")
+        self.preview_btn.setObjectName("GhostButton")
+        self.preview_btn.setToolTip("Escuchar una muestra de la voz elegida")
+        self.preview_btn.clicked.connect(self._preview)
+        voice_row.addWidget(self.preview_btn, 0)
+        form.addRow("Voz", voice_row)
+
+        self.tts_check = QCheckBox("Responder con audio cuando la entrada sea por micrófono")
+        form.addRow("", self.tts_check)
+        return group
+
+    def _build_appearance_group(self) -> QGroupBox:
+        group = QGroupBox("Apariencia")
+        form = QFormLayout(group)
+        form.setContentsMargins(10, 12, 10, 8)
+        form.setSpacing(9)
+
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem("Claro", "light")
+        self.theme_combo.addItem("Oscuro", "dark")
+        form.addRow("Tema", self.theme_combo)
+
+        self.font_spin = QSpinBox()
+        self.font_spin.setRange(10, 24)
+        self.font_spin.setSuffix(" px")
+        form.addRow("Tamaño del texto", self.font_spin)
+        return group
+
+    # --- datos ---------------------------------------------------------
+
+    def _load_values(self) -> None:
+        profile = self._config.profile
+        self.name_edit.setText(profile.name)
+        self._select_data(self.language_combo, profile.language)
+        self._select_data(self.gender_combo, profile.gender)
+        self._refresh_voices(preferred=profile.voice_id)
+
+        self._select_data(self.provider_combo, self._config.llm.provider)
+        self.model_combo.setCurrentText(self._config.llm.model)
+        self.api_key_edit.setText(self._config.llm.api_key)
+
+        self.tts_check.setChecked(self._config.tts.enabled)
+        self._select_data(self.theme_combo, self._config.ui.theme)
+        self.font_spin.setValue(self._config.ui.font_size)
+
+    def _refresh_voices(self, preferred: str | None = None) -> None:
+        if not hasattr(self, "voice_combo"):
+            return
+        if preferred is None:
+            preferred = self.voice_combo.currentData()
+
+        language = self.language_combo.currentData()
+        gender = self.gender_combo.currentData()
+        voices = self._catalog.filter(language=language, gender=gender)
+        if not voices:
+            # Si no hay combinación exacta, mostrar todas las del idioma.
+            voices = self._catalog.filter(language=language)
+        if not voices:
+            voices = list(self._catalog.voices)
+
+        self.voice_combo.blockSignals(True)
+        self.voice_combo.clear()
+        selected_index = 0
+        for index, voice in enumerate(voices):
+            self.voice_combo.addItem(self._voice_label(voice), voice.id)
+            if voice.id == preferred:
+                selected_index = index
+        self.voice_combo.setCurrentIndex(selected_index if voices else -1)
+        self.voice_combo.blockSignals(False)
+        self._update_preview_state()
+
+    @staticmethod
+    def _voice_label(voice: Voice) -> str:
+        quality = f" · {voice.quality}" if voice.quality else ""
+        return (
+            f"{voice.label} — {voice.language_label} · "
+            f"{voice.gender_label}{quality}"
+        )
+
+    @staticmethod
+    def _select_data(combo: QComboBox, value: str) -> None:
+        index = combo.findData(value)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
+    def _update_preview_state(self) -> None:
+        self.preview_btn.setEnabled(bool(self.voice_combo.currentData()))
+
+    def _preview(self) -> None:
+        voice_id = self.voice_combo.currentData()
+        if voice_id:
+            self.preview_requested.emit(str(voice_id))
+
+    # --- resultado -----------------------------------------------------
+
+    def result_config(self) -> AppConfig:
+        return self._result_config or copy.deepcopy(self._config)
+
+    def accept(self) -> None:
+        name = self.name_edit.text().strip()
+        if not name:
+            QMessageBox.warning(self, "Ajustes", "El asistente necesita un nombre.")
+            self.name_edit.setFocus()
+            return
+
+        model = self.model_combo.currentText().strip()
+        if not model:
+            QMessageBox.warning(
+                self, "Ajustes", "Indica el identificador del modelo."
+            )
+            self.model_combo.setFocus()
+            return
+
+        config = copy.deepcopy(self._config)
+        config.profile.name = name
+        config.profile.language = str(self.language_combo.currentData() or "es")
+        config.profile.gender = str(self.gender_combo.currentData() or "female")
+        config.profile.voice_id = str(self.voice_combo.currentData() or "")
+        config.llm.provider = str(self.provider_combo.currentData() or "groq")
+        config.llm.model = model
+        config.llm.api_key = self.api_key_edit.text().strip()
+        config.tts.enabled = self.tts_check.isChecked()
+        config.ui.theme = str(self.theme_combo.currentData() or "light")
+        config.ui.font_size = self.font_spin.value()
+        self._result_config = config.normalized()
+        super().accept()

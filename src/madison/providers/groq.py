@@ -16,6 +16,7 @@ primero lo esencial, luego opciones para profundizar.
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -46,14 +47,28 @@ DEFAULT_MAX_CONTINUACIONES = int(os.getenv("MADISON_MAX_CONT", "3"))
 # Se usa en el bucle de auto-continuación de `chat()`.
 
 
+# Cliente único por proceso. Crear un Groq() en cada llamada abre un
+# pool de conexiones nuevo (handshake TLS incluido), lo que añade cientos
+# de ms al primer token en cada pregunta. Reutilizarlo mantiene la
+# conexión caliente y es la mayor mejora de latencia en la capa online.
+_client: Groq | None = None
+_client_lock = threading.Lock()
+
+
 def _get_client() -> Groq:
-    """Crea el cliente de Groq leyendo la clave del entorno."""
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            f"GROQ_API_KEY no está definida. Revisa el archivo {_ENV_PATH}."
-        )
-    return Groq(api_key=api_key)
+    """Devuelve el cliente de Groq cacheado (thread-safe)."""
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:
+                api_key = os.getenv("GROQ_API_KEY")
+                if not api_key:
+                    raise RuntimeError(
+                        f"GROQ_API_KEY no está definida. "
+                        f"Revisa el archivo {_ENV_PATH}."
+                    )
+                _client = Groq(api_key=api_key, timeout=60.0, max_retries=0)
+    return _client
 
 
 def _preparar_mensajes(

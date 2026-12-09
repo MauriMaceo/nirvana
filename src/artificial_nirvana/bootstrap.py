@@ -1,0 +1,110 @@
+"""Composition root: lee configuración y cablea adaptadores."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .adapters.config.toml_store import TomlProfileStore
+from .adapters.llm.groq import GroqChatModel
+from .adapters.stt.local import LocalSTT
+from .adapters.tts.piper import PiperTTS
+from .config import VoiceCatalog, default_voices_dir
+from .core.assistant import Assistant
+from .core.models import AppConfig, Voice
+
+PROVIDERS = ("groq",)
+
+
+def _make_chat_model(config: AppConfig):
+    settings = config.llm
+    if settings.provider not in PROVIDERS:
+        raise ValueError(
+            f"Proveedor conversacional no soportado: {settings.provider!r}. "
+            f"Disponibles: {', '.join(PROVIDERS)}."
+        )
+    return GroqChatModel(
+        model=settings.model,
+        api_key=settings.api_key,
+        base_url=settings.base_url,
+        max_tokens=settings.max_tokens,
+        max_continuations=settings.max_continuations,
+        thinking=settings.thinking,
+    )
+
+
+def build_assistant(
+    config_path: Path | None = None,
+    *,
+    enable_stt: bool = True,
+) -> Assistant:
+    """Crea la sesión completa lista para usar."""
+    store = TomlProfileStore(config_path)
+    config = store.load()
+    catalog = VoiceCatalog.default()
+    voices_dir = default_voices_dir()
+
+    def make_tts(cfg: AppConfig, voice: Voice):
+        return PiperTTS(voice, voices_dir, cfg.tts)
+
+    stt = LocalSTT(config.profile.name) if enable_stt else None
+
+    assistant = Assistant(
+        config,
+        store,
+        catalog,
+        voices_dir,
+        chat_model_factory=_make_chat_model,
+        tts_factory=make_tts,
+        stt=stt,
+    )
+    return assistant
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="nirvana",
+        description="Artificial Nirvana: asistente conversacional modular.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="Ruta alternativa al archivo config.toml.",
+    )
+    parser.add_argument(
+        "--no-voice",
+        action="store_true",
+        help="Arranca sin cargar el reconocimiento de voz local.",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        assistant = build_assistant(
+            config_path=args.config,
+            enable_stt=not args.no_voice,
+        )
+    except Exception as exc:
+        print(
+            f"[Artificial Nirvana] No se pudo iniciar: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        from .adapters.ui.qt.app import run
+
+        return run(assistant)
+    except Exception as exc:
+        print(
+            f"[Artificial Nirvana] Error en la interfaz: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

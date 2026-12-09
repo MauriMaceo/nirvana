@@ -1,0 +1,254 @@
+"""Rutas, catálogo de voces y utilidades de configuración."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from platformdirs import user_config_dir, user_data_dir
+
+from . import APP_ID
+from .core.models import AssistantProfile, LLMSettings, Voice
+
+_ENV_LOADED = False
+
+
+def find_project_root() -> Path | None:
+    """Busca la raíz del repositorio (para desarrollo local)."""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "pyproject.toml").exists() or (parent / ".git").exists():
+            return parent
+    return None
+
+
+def default_voices_dir() -> Path:
+    env = os.getenv("NIRVANA_VOICES_DIR", "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    root = find_project_root()
+    if root is not None and (root / "voices").exists():
+        return root / "voices"
+    return Path(user_data_dir(APP_ID)) / "voices"
+
+
+def default_catalog_path() -> Path:
+    env = os.getenv("NIRVANA_VOICES_CATALOG", "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    root = find_project_root()
+    if root is not None and (root / "voices" / "catalog.toml").exists():
+        return root / "voices" / "catalog.toml"
+    packaged = Path(__file__).resolve().parent / "data" / "catalog.toml"
+    if packaged.exists():
+        return packaged
+    return Path(user_data_dir(APP_ID)) / "catalog.toml"
+
+
+def default_config_path() -> Path:
+    env = os.getenv("NIRVANA_CONFIG", "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path(user_config_dir(APP_ID)) / "config.toml"
+
+
+def default_data_dir() -> Path:
+    return Path(user_data_dir(APP_ID))
+
+
+def load_environment() -> None:
+    """Carga el ``.env`` del proyecto sin pisar variables ya definidas."""
+    global _ENV_LOADED
+    if _ENV_LOADED:
+        return
+    _ENV_LOADED = True
+    root = find_project_root()
+    if root is None:
+        return
+    env_path = root / ".env"
+    if not env_path.exists():
+        return
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(dotenv_path=env_path, override=False)
+    except Exception:
+        # Fallback mínimo si python-dotenv no está disponible.
+        try:
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                os.environ.setdefault(key, value)
+        except OSError:
+            pass
+
+
+def resolve_api_key(settings: LLMSettings) -> str:
+    """Devuelve la clave configurada o la del entorno, en ese orden."""
+    load_environment()
+    if settings.api_key:
+        return settings.api_key
+    provider = settings.provider.lower()
+    candidates = {
+        "groq": ("NIRVANA_GROQ_API_KEY", "GROQ_API_KEY"),
+        "openai": ("NIRVANA_OPENAI_API_KEY", "OPENAI_API_KEY"),
+    }.get(provider, ("NIRVANA_API_KEY", "API_KEY"))
+    for name in candidates:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _env(*names: str, default: str = "") -> str:
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return default
+
+
+@dataclass(frozen=True)
+class VoiceCatalog:
+    """Catálogo de voces declarado en TOML."""
+
+    voices: tuple[Voice, ...]
+    source: Path | None = None
+
+    @classmethod
+    def from_file(cls, path: Path) -> "VoiceCatalog":
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return cls(voices=(), source=path)
+        items = data.get("voices", [])
+        voices: list[Voice] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            voice_id = str(item.get("id", "")).strip()
+            if not voice_id:
+                continue
+            voices.append(
+                Voice(
+                    id=voice_id,
+                    label=str(item.get("label", voice_id)),
+                    language=str(item.get("language", "es")),
+                    gender=str(item.get("gender", "female")),
+                    engine=str(item.get("engine", "piper")),
+                    file=str(item.get("file", f"{voice_id}.onnx")),
+                    quality=str(item.get("quality", "")),
+                )
+            )
+        return cls(voices=tuple(voices), source=path)
+
+    @classmethod
+    def default(cls) -> "VoiceCatalog":
+        return cls.from_file(default_catalog_path())
+
+    def get(self, voice_id: str) -> Voice | None:
+        for voice in self.voices:
+            if voice.id == voice_id:
+                return voice
+        return None
+
+    def filter(
+        self,
+        language: str | None = None,
+        gender: str | None = None,
+    ) -> list[Voice]:
+        result = list(self.voices)
+        if language:
+            result = [v for v in result if v.language == language]
+        if gender:
+            result = [v for v in result if v.gender == gender]
+        return result
+
+    def choose(
+        self,
+        profile: AssistantProfile,
+        *,
+        voices_dir: Path | None = None,
+    ) -> Voice | None:
+        """Elige la voz preferida, por idioma/género, o la primera."""
+        profile = profile.normalized()
+        if profile.voice_id:
+            preferred = self.get(profile.voice_id)
+            if preferred is not None:
+                if voices_dir is None or (voices_dir / preferred.filename).exists():
+                    return preferred
+
+        candidates = self.filter(profile.language, profile.gender)
+        if not candidates:
+            candidates = self.filter(language=profile.language)
+        if not candidates:
+            candidates = self.filter(gender=profile.gender)
+        if not candidates:
+            candidates = list(self.voices)
+
+        if voices_dir is not None:
+            for voice in candidates:
+                if (voices_dir / voice.filename).exists():
+                    return voice
+        return candidates[0] if candidates else None
+
+    def languages(self) -> list[str]:
+        return sorted({v.language for v in self.voices})
+
+    def genders(self) -> list[str]:
+        return sorted({v.gender for v in self.voices})
+
+
+def voice_path(voice: Voice, voices_dir: Path | None = None) -> Path:
+    base = voices_dir or default_voices_dir()
+    return base / voice.filename
+
+
+def legacy_defaults() -> dict[str, Any]:
+    """Valores antiguos de Madison que aún respetamos al arrancar."""
+    load_environment()
+    result: dict[str, Any] = {}
+    max_tokens = _env("NIRVANA_MAX_TOKENS", "MADISON_MAX_TOKENS")
+    if max_tokens:
+        try:
+            result["max_tokens"] = int(max_tokens)
+        except ValueError:
+            pass
+    max_cont = _env("NIRVANA_MAX_CONT", "MADISON_MAX_CONT")
+    if max_cont:
+        try:
+            result["max_continuations"] = int(max_cont)
+        except ValueError:
+            pass
+    return result
+
+
+def stt_model_paths() -> tuple[Path, Path]:
+    """Rutas de los modelos Vosk y NeMo, con compatibilidad MADISON_*."""
+    root = find_project_root() or Path.cwd()
+    vosk = Path(
+        _env(
+            "NIRVANA_VOSK_MODEL",
+            "MADISON_VOSK_MODEL",
+            default=str(root / "models" / "vosk-model-small-es-0.42"),
+        )
+    )
+    nemo = Path(
+        _env(
+            "NIRVANA_STT_MODEL",
+            "MADISON_STT_MODEL",
+            default=str(
+                root
+                / "models"
+                / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+            ),
+        )
+    )
+    return vosk, nemo

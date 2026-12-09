@@ -1,0 +1,580 @@
+"""Ventana principal de Artificial Nirvana con PySide6/Qt 6."""
+
+from __future__ import annotations
+
+import sys
+import threading
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ....adapters.tts.piper import PiperTTS
+from ....core.assistant import Assistant
+from .settings import SettingsDialog
+from .theme import build_qss
+from .widgets import ChatView
+
+
+class StreamWorker(QObject):
+    """Consume el stream del LLM y, opcionalmente, lo convierte en voz."""
+
+    token = Signal(str)
+    done = Signal(str)
+    cancelled = Signal(str)
+    error = Signal(str)
+
+    def __init__(
+        self,
+        assistant: Assistant,
+        text: str,
+        speak: bool,
+        cancel: threading.Event,
+    ) -> None:
+        super().__init__()
+        self._assistant = assistant
+        self._text = text
+        self._speak = speak
+        self._cancel = cancel
+
+    def run(self) -> None:
+        sink = None
+        parts: list[str] = []
+        try:
+            if self._speak:
+                sink = self._assistant.open_speech_sink()
+            generator = self._assistant.stream_reply(self._text)
+            cancelled = False
+            try:
+                for token in generator:
+                    if self._cancel.is_set():
+                        cancelled = True
+                        break
+                    if not token:
+                        continue
+                    parts.append(token)
+                    self.token.emit(token)
+                    if sink is not None:
+                        sink.feed(token)
+            finally:
+                generator.close()
+            if cancelled:
+                if sink is not None:
+                    sink.cancel()
+                self.cancelled.emit("".join(parts))
+                return
+            if sink is not None:
+                sink.close()
+            self.done.emit("".join(parts))
+        except Exception as exc:
+            if sink is not None:
+                try:
+                    sink.cancel()
+                except Exception:
+                    pass
+            self.error.emit(f"{type(exc).__name__}: {exc}")
+
+
+class ListenWorker(QObject):
+    """Ejecuta el STT en un hilo y emite sus eventos."""
+
+    partial = Signal(str)
+    speech_end = Signal()
+    done = Signal(str)
+    error = Signal(str)
+
+    def __init__(self, assistant: Assistant) -> None:
+        super().__init__()
+        self._assistant = assistant
+
+    def run(self) -> None:
+        try:
+            text = self._assistant.listen(
+                on_partial=self.partial.emit,
+                on_speech_end=self.speech_end.emit,
+            )
+            self.done.emit(text)
+        except Exception as exc:
+            self.error.emit(f"{type(exc).__name__}: {exc}")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, assistant: Assistant) -> None:
+        super().__init__()
+        self.assistant = assistant
+        self._theme = assistant.config.ui.theme
+        self._busy = False
+        self._listening = False
+        self._closing = False
+        self._stream_bubble = None
+        self._stream_text = ""
+        self._stream_worker: StreamWorker | None = None
+        self._listen_worker: ListenWorker | None = None
+        self._preview_tts: PiperTTS | None = None
+        self._cancel_event: threading.Event | None = None
+        self._pending_text = ""
+        self._pending_speak = False
+
+        self._build_ui()
+        self._apply_theme()
+        self._update_header()
+        self._show_welcome()
+        self.assistant.preload()
+
+    # --- construcción --------------------------------------------------
+
+    def _build_ui(self) -> None:
+        self.setMinimumSize(760, 560)
+        self.resize(980, 720)
+
+        root = QWidget()
+        root.setObjectName("Root")
+        self.setCentralWidget(root)
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        layout.addWidget(self._build_header())
+        self._chat = ChatView(self._theme)
+        layout.addWidget(self._chat, 1)
+        layout.addWidget(self._build_bottom())
+
+    def _build_header(self) -> QWidget:
+        header = QWidget()
+        header.setObjectName("Header")
+        row = QHBoxLayout(header)
+        row.setContentsMargins(22, 12, 18, 12)
+        row.setSpacing(12)
+
+        dot = QLabel()
+        dot.setObjectName("AccentDot")
+        row.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        titles = QVBoxLayout()
+        titles.setSpacing(1)
+        title = QLabel("Artificial Nirvana")
+        title.setObjectName("HeaderTitle")
+        self._subtitle = QLabel()
+        self._subtitle.setObjectName("HeaderSubtitle")
+        titles.addWidget(title)
+        titles.addWidget(self._subtitle)
+        row.addLayout(titles, 0)
+
+        row.addStretch(1)
+
+        self._new_btn = QPushButton("Nueva conversación")
+        self._new_btn.setObjectName("GhostButton")
+        self._new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._new_btn.clicked.connect(self._new_conversation)
+        row.addWidget(self._new_btn, 0)
+
+        self._settings_btn = QToolButton()
+        self._settings_btn.setObjectName("IconButton")
+        self._settings_btn.setText("⚙")
+        self._settings_btn.setToolTip("Ajustes")
+        self._settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._settings_btn.clicked.connect(self._open_settings)
+        row.addWidget(self._settings_btn, 0)
+
+        return header
+
+    def _build_bottom(self) -> QWidget:
+        bottom = QWidget()
+        layout = QVBoxLayout(bottom)
+        layout.setContentsMargins(22, 8, 22, 18)
+        layout.setSpacing(7)
+
+        self._status = QLabel("")
+        self._status.setObjectName("StatusLabel")
+        layout.addWidget(self._status)
+
+        row = QHBoxLayout()
+        row.setSpacing(9)
+
+        self._input = QLineEdit()
+        self._input.setObjectName("Input")
+        self._input.setPlaceholderText("Escribe tu mensaje…")
+        self._input.setClearButtonEnabled(True)
+        self._input.returnPressed.connect(self._send)
+        row.addWidget(self._input, 1)
+
+        self._mic_btn = QToolButton()
+        self._mic_btn.setObjectName("IconButton")
+        self._mic_btn.setText("🎙")
+        self._mic_btn.setToolTip(
+            "Hablar por micrófono"
+            if self.assistant.has_stt
+            else "Reconocimiento de voz no disponible"
+        )
+        self._mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mic_btn.setEnabled(self.assistant.has_stt)
+        self._mic_btn.clicked.connect(self._toggle_mic)
+        row.addWidget(self._mic_btn, 0)
+
+        self._send_btn = QPushButton("Enviar")
+        self._send_btn.setObjectName("SendButton")
+        self._send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._send_btn.clicked.connect(self._send)
+        row.addWidget(self._send_btn, 0)
+
+        layout.addLayout(row)
+        return bottom
+
+    # --- tema y estado -------------------------------------------------
+
+    def _apply_theme(self) -> None:
+        self.setStyleSheet(build_qss(self._theme))
+        self._chat.set_theme(self._theme)
+
+    def _update_header(self) -> None:
+        config = self.assistant.config
+        voice = self.assistant.voice
+        name = config.profile.name
+        voice_label = voice.label if voice is not None else "sin voz"
+        self._subtitle.setText(
+            f"{name} · Voz: {voice_label} · {config.llm.provider} · "
+            f"{config.llm.model}"
+        )
+        self.setWindowTitle(f"Artificial Nirvana — {name}")
+        self._chat.set_empty_name(name)
+
+    def _welcome_hint(self) -> str:
+        if not self.assistant.has_api_key():
+            return (
+                "Configura tu clave de Groq en ⚙ para empezar. "
+                "También puedes escribir o hablar cuando esté lista."
+            )
+        return "Escribe abajo o pulsa 🎙 para hablar."
+
+    def _show_welcome(self) -> None:
+        self._chat.show_empty(
+            self.assistant.config.profile.name, self._welcome_hint()
+        )
+
+    def _set_status(self, text: str) -> None:
+        self._status.setText(text)
+
+    def _refresh_controls(self) -> None:
+        """Habilita lo que tenga sentido según el estado actual.
+
+        Durante una respuesta se permite interrumpir con el micrófono o con
+        un mensaje nuevo; durante la escucha no se acepta texto.
+        """
+        listening = self._listening and not self._closing
+        self._input.setEnabled(not listening and not self._closing)
+        self._send_btn.setEnabled(not listening and not self._closing)
+        self._mic_btn.setEnabled(
+            self.assistant.has_stt and not listening and not self._closing
+        )
+
+    def _set_recording(self, recording: bool) -> None:
+        self._mic_btn.setProperty("recording", recording)
+        style = self._mic_btn.style()
+        style.unpolish(self._mic_btn)
+        style.polish(self._mic_btn)
+
+    # --- envío ---------------------------------------------------------
+
+    def _send(self) -> None:
+        if self._listening:
+            return
+        text = self._input.text().strip()
+        if not text:
+            return
+        self._input.clear()
+        if self._busy:
+            # Interrupción por texto: se cancela el turno actual y este
+            # mensaje arranca en cuanto el anterior termine de cerrarse.
+            self._pending_text = text
+            self._pending_speak = False
+            self._request_cancel()
+            return
+        self._start_turn(text, speak=False)
+
+    def _request_cancel(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        try:
+            self.assistant.stop_speaking()
+        except Exception:
+            pass
+
+    def _start_turn(self, text: str, *, speak: bool) -> None:
+        if self._busy:
+            return
+        try:
+            self.assistant.stop_speaking()
+        except Exception:
+            pass
+
+        self._busy = True
+        self._stream_text = ""
+        self._cancel_event = threading.Event()
+        self._refresh_controls()
+        self._set_status("Pensando…")
+
+        self._chat.add_message(
+            "user", "Tú", text
+        )
+        self._stream_bubble = self._chat.add_stream_bubble(
+            "assistant", self.assistant.config.profile.name
+        )
+
+        worker = StreamWorker(
+            self.assistant, text, speak, self._cancel_event
+        )
+        worker.token.connect(self._on_token)
+        worker.done.connect(self._on_done)
+        worker.cancelled.connect(self._on_cancelled)
+        worker.error.connect(self._on_error)
+        self._stream_worker = worker
+        threading.Thread(target=worker.run, daemon=True).start()
+
+    def _on_token(self, token: str) -> None:
+        if self._closing:
+            return
+        self._stream_text += token
+        if self._stream_bubble is not None:
+            self._stream_bubble.set_streaming_text(self._stream_text)
+            self._chat.scroll_to_bottom()
+        self._set_status("Escribiendo…")
+
+    def _on_done(self, full_text: str) -> None:
+        if self._closing:
+            return
+        text = full_text or self._stream_text
+        if self._stream_bubble is not None:
+            self._stream_bubble.set_final_text(text)
+        self._finish_turn()
+
+    def _on_cancelled(self, partial_text: str) -> None:
+        if self._closing:
+            return
+        text = partial_text or self._stream_text
+        if self._stream_bubble is not None:
+            if text.strip():
+                self._stream_bubble.set_final_text(text)
+            else:
+                self._stream_bubble.set_final_text("_(interrumpido)_")
+        self._finish_turn()
+
+    def _on_error(self, message: str) -> None:
+        if self._closing:
+            return
+        if self._stream_bubble is not None:
+            if self._stream_text.strip():
+                self._stream_bubble.set_final_text(self._stream_text)
+            else:
+                self._stream_bubble.set_final_text(
+                    f"No se pudo obtener respuesta.\n\n{message}"
+                )
+        if self._stream_text.strip():
+            self._chat.add_message(
+                "assistant", "Sistema", f"[Error] {message}"
+            )
+        self._finish_turn()
+
+    def _finish_turn(self) -> None:
+        self._busy = False
+        self._stream_worker = None
+        self._stream_bubble = None
+        self._stream_text = ""
+        self._cancel_event = None
+        self._update_header()
+
+        if self._pending_text:
+            text = self._pending_text
+            speak = self._pending_speak
+            self._pending_text = ""
+            self._pending_speak = False
+            self._refresh_controls()
+            self._start_turn(text, speak=speak)
+            return
+
+        self._refresh_controls()
+        self._set_status("")
+        if not self._closing:
+            self._input.setFocus()
+
+    # --- micrófono -----------------------------------------------------
+
+    def _toggle_mic(self) -> None:
+        if self._listening or self._closing or not self.assistant.has_stt:
+            return
+        if self._busy:
+            # Barge-in: corta la respuesta y el audio en curso.
+            self._request_cancel()
+        self._listening = True
+        self._set_recording(True)
+        self._refresh_controls()
+        self._set_status("🎤 Escuchando… habla ahora")
+
+        worker = ListenWorker(self.assistant)
+        worker.partial.connect(self._on_partial)
+        worker.speech_end.connect(self._on_speech_end)
+        worker.done.connect(self._on_transcription)
+        worker.error.connect(self._on_stt_error)
+        self._listen_worker = worker
+        threading.Thread(target=worker.run, daemon=True).start()
+
+    def _on_partial(self, text: str) -> None:
+        if self._closing:
+            return
+        if text:
+            self._set_status(f"🎤 {text}")
+
+    def _on_speech_end(self) -> None:
+        if self._closing:
+            return
+        self._set_status("🧠 Transcribiendo…")
+
+    def _on_transcription(self, text: str) -> None:
+        if self._closing:
+            return
+        self._listening = False
+        self._listen_worker = None
+        self._set_recording(False)
+        self._refresh_controls()
+        self._set_status("")
+        text = (text or "").strip()
+        if not text:
+            self._chat.add_message(
+                "assistant",
+                "Sistema",
+                "No se detectó voz. Inténtalo de nuevo.",
+            )
+            return
+        if self._busy:
+            # El turno anterior aún se está cerrando tras el barge-in.
+            self._pending_text = text
+            self._pending_speak = True
+            return
+        self._start_turn(text, speak=True)
+
+    def _on_stt_error(self, message: str) -> None:
+        if self._closing:
+            return
+        self._listening = False
+        self._listen_worker = None
+        self._set_recording(False)
+        self._refresh_controls()
+        self._set_status("")
+        self._chat.add_message(
+            "assistant", "Sistema", f"[Reconocimiento de voz] {message}"
+        )
+
+    # --- acciones ------------------------------------------------------
+
+    def _new_conversation(self) -> None:
+        if self._busy or self._listening:
+            self._set_status("Espera a que termine el turno actual…")
+            return
+        try:
+            self.assistant.stop_speaking()
+        except Exception:
+            pass
+        self.assistant.reset_conversation()
+        self._chat.clear(
+            self.assistant.config.profile.name, self._welcome_hint()
+        )
+
+    def _open_settings(self) -> None:
+        if self._busy or self._listening:
+            self._set_status("Espera a que termine el turno actual…")
+            return
+        dialog = SettingsDialog(
+            self.assistant.config, self.assistant.catalog, self
+        )
+        dialog.preview_requested.connect(self._preview_voice)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            self.assistant.apply_config(dialog.result_config())
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Ajustes",
+                f"No se pudo guardar la configuración:\n{exc}",
+            )
+            return
+
+        config = self.assistant.config
+        self._theme = config.ui.theme
+        self._apply_theme()
+        self._update_header()
+        self._set_status("Ajustes guardados.")
+        QTimer.singleShot(2200, lambda: self._set_status(""))
+        self.assistant.preload()
+
+    def _preview_voice(self, voice_id: str) -> None:
+        voice = self.assistant.catalog.get(voice_id)
+        if voice is None:
+            return
+        config = self.assistant.config
+        try:
+            self.assistant.stop_speaking()
+        except Exception:
+            pass
+        if self._preview_tts is not None:
+            try:
+                self._preview_tts.shutdown()
+            except Exception:
+                pass
+        preview = PiperTTS(voice, self.assistant.voices_dir, config.tts)
+        self._preview_tts = preview
+        if not preview.available:
+            QMessageBox.information(
+                self,
+                "Voz no disponible",
+                f"Falta el archivo {voice.filename} en:\n"
+                f"{self.assistant.voices_dir}\n\n"
+                "Descárgalo desde el catálogo de voces Piper para poder "
+                "probarlo.",
+            )
+            return
+        preview.speak(
+            f"Hola, soy {config.profile.name}. Así suena mi voz.",
+            wait=False,
+        )
+
+    def closeEvent(self, event) -> None:
+        self._closing = True
+        try:
+            self.assistant.stop_listening()
+        except Exception:
+            pass
+        try:
+            self.assistant.shutdown()
+        except Exception:
+            pass
+        if self._preview_tts is not None:
+            try:
+                self._preview_tts.shutdown()
+            except Exception:
+                pass
+        super().closeEvent(event)
+
+
+def run(assistant: Assistant) -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("Artificial Nirvana")
+    app.setOrganizationName("Artificial Nirvana")
+    app.setStyle("Fusion")
+    family = "Segoe UI" if sys.platform == "win32" else "Noto Sans"
+    app.setFont(QFont(family, 10))
+
+    window = MainWindow(assistant)
+    window.show()
+    return app.exec()

@@ -10,8 +10,10 @@ Incluye:
 
 from __future__ import annotations
 
+import os
 import re
 import threading
+import time
 
 import gi
 
@@ -19,13 +21,16 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 from ..agent.loop import run as run_agent
-from ..providers import ask
-from ..providers.groq import chat_stream
-from ..voice.tts import hablar
+from ..providers import ask_stream
+from ..voice.tts import TTSStream, detener as detener_tts, precargar as precargar_tts
 from .latex import latex_a_unicode, contiene_latex
 
 
 MAX_HISTORIAL_MENSAJES = 20
+# Al modelo le enviamos menos contexto que el que se muestra: menos
+# prefill = primer token antes. 10 mensajes ≈ 5 turnos.
+MAX_CONTEXTO_MENSAJES = int(os.getenv("MADISON_CONTEXTO", "10"))
+_DEBUG_TIEMPOS = os.getenv("MADISON_DEBUG_TIEMPOS", "0") == "1"
 
 TEMAS = {
     "morado": {"primario": "#9c27b0", "fondo": "#dcc4e8", "hover": "#4a148c"},
@@ -57,8 +62,8 @@ class MadisonApp(Gtk.Window):
 
         self.accent = "morado"
         self.zoom = 1.0
-        self.current_provider = "agente"
-        self.current_provider_label = "Agente"
+        self.current_provider = "auto"
+        self.current_provider_label = "Auto"
         self.historial: list[dict] = []
         self.ultima_respuesta = ""
         self.en_proceso = False
@@ -70,6 +75,8 @@ class MadisonApp(Gtk.Window):
         # Estado del streaming
         self._stream_start_mark = None
         self._stream_texto = ""
+        self._tts_stream: TTSStream | None = None
+        self._t_fin_voz = 0.0
 
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(
@@ -190,6 +197,21 @@ class MadisonApp(Gtk.Window):
 
         self._recargar_css()
 
+        # Cargar Piper en segundo plano: la primera respuesta por voz no
+        # paga el coste de cargar el modelo (~0.5–1.5 s en CPU).
+        precargar_tts()
+
+        # Precargar el STT (Parakeet int8 tarda ~3.5 s en cargar).
+        threading.Thread(target=self._precargar_stt, daemon=True).start()
+
+    def _precargar_stt(self) -> None:
+        """Carga Parakeet en segundo plano para el primer turno de voz."""
+        try:
+            from ..voice.stt import obtener
+            obtener()
+        except Exception:
+            pass
+
     def _icon_button(self, icon_name: str, fallback: str, tooltip: str) -> Gtk.Button:
         btn = Gtk.Button()
         btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -242,6 +264,16 @@ class MadisonApp(Gtk.Window):
         self.current_provider_label = label
         self.provider_btn.set_label(label)
         popover.popdown()
+        # Local/Auto pueden necesitar Ollama: calentarlo en segundo plano.
+        if value in ("local", "auto"):
+            threading.Thread(target=self._precargar_local, daemon=True).start()
+
+    def _precargar_local(self) -> None:
+        try:
+            from ..providers.ollama import precalentar
+            precalentar()
+        except Exception:
+            pass
 
     def _on_provider_popover_closed(self, popover) -> None:
         self._provider_popover = None
@@ -489,6 +521,13 @@ class MadisonApp(Gtk.Window):
     def _enviar_prompt(self, prompt: str, modo_voz: bool) -> None:
         if self.en_proceso:
             return
+        # Un turno nuevo interrumpe el audio del anterior.
+        try:
+            detener_tts()
+        except Exception:
+            pass
+        self._cancelar_tts()
+
         provider = self.current_provider
         prefijo = "🎤 Tú:" if modo_voz else "Tú:"
         self._append(f"{prefijo} {prompt}\n", self.tag_user)
@@ -500,8 +539,13 @@ class MadisonApp(Gtk.Window):
         self.btn_mic.set_sensitive(False)
         self.status.set_markup("<i>Pensando...</i>")
 
-        # Si es Groq, preparamos el buffer para streaming.
-        if provider == "groq":
+        # En modo voz el TTS consume los tokens y empieza a hablar con la
+        # primera frase, sin esperar la respuesta completa.
+        self._tts_stream = TTSStream() if modo_voz else None
+
+        # Groq, Local y Auto emiten tokens (Auto cae a local si Groq falla).
+        # El agente sigue siendo no-streaming porque planifica herramientas.
+        if provider != "agente":
             self._iniciar_stream_respuesta()
 
         threading.Thread(
@@ -510,30 +554,46 @@ class MadisonApp(Gtk.Window):
             daemon=True,
         ).start()
 
+    def _contexto(self) -> list[dict]:
+        """Últimos mensajes que se envían al modelo.
+
+        La UI conserva todo el hilo visual; al modelo solo le mandamos una
+        ventana corta para reducir el prefill (y con ello el TTFT).
+        """
+        msgs = self.historial[-MAX_CONTEXTO_MENSAJES:]
+        while msgs and msgs[0].get("role") != "user":
+            msgs.pop(0)
+        return msgs
+
     def _consultar(self, provider: str, modo_voz: bool) -> None:
+        contexto = self._contexto()
+        t0 = time.time()
+        primer = None
         try:
             if provider == "agente":
-                respuesta = run_agent(messages=self.historial)
+                respuesta = run_agent(messages=contexto)
                 GLib.idle_add(self._mostrar_respuesta, respuesta, modo_voz)
                 return
 
-            if provider == "groq":
-                buffer: list[str] = []
-                try:
-                    for token in chat_stream(messages=self.historial):
-                        buffer.append(token)
-                        GLib.idle_add(self._append_token, token)
-                except Exception as e:
-                    GLib.idle_add(self._on_stream_error, e)
-                    return
-
-                respuesta = "".join(buffer)
-                GLib.idle_add(self._finalizar_stream, respuesta, modo_voz)
+            # groq, local y auto: streaming de tokens.
+            buffer: list[str] = []
+            try:
+                for token in ask_stream(messages=contexto, provider=provider):
+                    if primer is None and _DEBUG_TIEMPOS:
+                        primer = time.time() - t0
+                        print(f"[tiempos] primer token: {primer:.2f}s")
+                    buffer.append(token)
+                    GLib.idle_add(self._append_token, token)
+                    if self._tts_stream is not None:
+                        self._tts_stream.alimentar(token)
+            except Exception as e:
+                GLib.idle_add(self._on_stream_error, e)
                 return
 
-            # local o auto: sin streaming.
-            respuesta = ask(messages=self.historial, provider=provider)
-            GLib.idle_add(self._mostrar_respuesta, respuesta, modo_voz)
+            if _DEBUG_TIEMPOS:
+                print(f"[tiempos] respuesta completa: {time.time()-t0:.2f}s")
+            respuesta = "".join(buffer)
+            GLib.idle_add(self._finalizar_stream, respuesta, modo_voz)
         except Exception as e:
             GLib.idle_add(self._mostrar_error, e)
 
@@ -545,15 +605,27 @@ class MadisonApp(Gtk.Window):
         self._append_markdown(respuesta, self.tag_assistant)
         self._append("\n\n", self.tag_assistant)
         self._finalizar()
-        if modo_voz:
+        if modo_voz and self._tts_stream is not None:
+            ts = self._tts_stream
+            self._tts_stream = None
             try:
-                hablar(respuesta, esperar=False)
+                ts.alimentar(respuesta)
+                ts.cerrar()
             except Exception:
                 pass
 
     def _mostrar_error(self, e: Exception) -> None:
+        self._cancelar_tts()
         self._append(f"[Error] {type(e).__name__}: {e}\n\n", self.tag_assistant)
         self._finalizar()
+
+    def _cancelar_tts(self) -> None:
+        if self._tts_stream is not None:
+            try:
+                self._tts_stream.cancelar()
+            except Exception:
+                pass
+            self._tts_stream = None
 
     def _finalizar(self) -> None:
         self.en_proceso = False
@@ -579,7 +651,7 @@ class MadisonApp(Gtk.Window):
         self.buffer.insert_with_tags(
             self.buffer.get_end_iter(), token, self.tag_assistant,
         )
-        GLib.idle_add(self._scroll_to_end)
+        self._scroll_to_end()
 
     def _finalizar_stream(self, respuesta: str, modo_voz: bool) -> None:
         """Reemplaza el texto plano del stream por markdown formateado."""
@@ -599,11 +671,11 @@ class MadisonApp(Gtk.Window):
         self._trim_historial()
         self._finalizar()
 
-        if modo_voz:
-            try:
-                hablar(respuesta, esperar=False)
-            except Exception:
-                pass
+        if modo_voz and self._tts_stream is not None:
+            ts = self._tts_stream
+            self._tts_stream = None
+            # Ya recibió los tokens durante el stream: vaciar lo pendiente.
+            ts.cerrar()
 
     def _on_stream_error(self, e: Exception) -> None:
         """Maneja un error durante el streaming."""
@@ -617,6 +689,13 @@ class MadisonApp(Gtk.Window):
     def on_mic(self, widget) -> None:
         if self.en_proceso or self.grabando:
             return
+        # Barge-in: callar a Madison antes de abrir el micrófono, para no
+        # grabar su propia voz.
+        try:
+            detener_tts()
+        except Exception:
+            pass
+        self._cancelar_tts()
         self.grabando = True
         self.btn_mic.set_sensitive(False)
         self.btn_send.set_sensitive(False)
@@ -626,15 +705,20 @@ class MadisonApp(Gtk.Window):
 
     def _grabar_y_transcribir(self) -> None:
         try:
+            from ..voice.stt import obtener
             if self._stt is None:
-                from ..voice.stt import STT
-                self._stt = STT()
+                self._stt = obtener()
             texto = self._stt.escuchar(
                 on_parcial=lambda t: GLib.idle_add(self._on_parcial, t),
+                on_fin_voz=lambda: GLib.idle_add(self._on_fin_voz),
             )
             GLib.idle_add(self._on_transcripcion, texto)
         except Exception as e:
             GLib.idle_add(self._on_stt_error, e)
+
+    def _on_fin_voz(self) -> None:
+        self._t_fin_voz = time.time()
+        self.status.set_markup("<i>🧠 Transcribiendo...</i>")
 
     def _on_parcial(self, texto: str) -> None:
         if texto:
@@ -645,6 +729,8 @@ class MadisonApp(Gtk.Window):
         self.btn_mic.set_sensitive(True)
         self.btn_send.set_sensitive(True)
         self.status.set_markup("<i></i>")
+        if _DEBUG_TIEMPOS and self._t_fin_voz:
+            print(f"[tiempos] STT tras callar: {time.time()-self._t_fin_voz:.2f}s")
         if not texto.strip():
             self._append(
                 "🎤 [Sistema] No se detectó voz. Intenta de nuevo.\n\n",
@@ -663,7 +749,7 @@ class MadisonApp(Gtk.Window):
     # --- Render ---
     def _append(self, text: str, tag) -> None:
         self.buffer.insert_with_tags(self.buffer.get_end_iter(), text, tag)
-        GLib.idle_add(self._scroll_to_end)
+        self._scroll_to_end()
 
     def _append_markdown(self, text: str, base_tag) -> None:
         pattern = re.compile(
@@ -697,7 +783,7 @@ class MadisonApp(Gtk.Window):
             pos = match.end()
         if pos < len(text):
             self._insertar_con_latex(text[pos:], base_tag)
-        GLib.idle_add(self._scroll_to_end)
+        self._scroll_to_end()
 
     def _insertar_con_latex(self, texto: str, base_tag) -> None:
         if not texto:

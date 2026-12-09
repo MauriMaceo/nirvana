@@ -13,6 +13,8 @@ por num_predict.
 from __future__ import annotations
 
 import os
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -35,9 +37,55 @@ DEFAULT_MAX_CONTINUACIONES = 2
 # Instrucción para pedir continuación cuando la respuesta se corta.
 
 
+_client: Client | None = None
+_client_lock = threading.Lock()
+
+_precalentado = False
+_precalentar_lock = threading.Lock()
+
+
 def _get_client() -> Client:
-    """Crea el cliente de Ollama apuntando al host configurado."""
-    return Client(host=DEFAULT_HOST)
+    """Devuelve el cliente de Ollama cacheado (thread-safe)."""
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:
+                _client = Client(host=DEFAULT_HOST)
+    return _client
+
+
+def precalentar() -> bool:
+    """Carga el modelo local en memoria (una vez) y lo mantiene 30 min.
+
+    En frío, qwen3:1.7b tarda ~15–20 s en cargar; en caliente responde en
+    ~0.5 s al primer token. Llamar en segundo plano al elegir Local/Auto.
+    """
+    global _precalentado
+    if _precalentado:
+        return True
+    with _precalentar_lock:
+        if _precalentado:
+            return True
+        try:
+            try:
+                _get_client().chat(
+                    model=DEFAULT_MODEL,
+                    messages=[{"role": "user", "content": "hola"}],
+                    options={"num_predict": 1},
+                    keep_alive="30m",
+                    think=False,
+                )
+            except TypeError:
+                _get_client().chat(
+                    model=DEFAULT_MODEL,
+                    messages=[{"role": "user", "content": "hola"}],
+                    options={"num_predict": 1},
+                    keep_alive="30m",
+                )
+            _precalentado = True
+        except Exception:
+            return False
+    return True
 
 
 def _preparar_mensajes(
@@ -75,6 +123,7 @@ def _llamar_ollama(
             messages=messages,
             think=thinking,
             options={"num_predict": max_tokens},
+            keep_alive="30m",
         )
     except TypeError:
         # Fallback para versiones sin soporte nativo de `think`.
@@ -88,6 +137,7 @@ def _llamar_ollama(
             model=model,
             messages=msgs,
             options={"num_predict": max_tokens},
+            keep_alive="30m",
         )
 
     texto = response["message"]["content"] or ""
@@ -152,6 +202,72 @@ def chat(
         f"llamadas de {max_tokens} tokens. Pide 'continúa' para seguir.]"
     )
     return texto_completo
+
+
+def chat_stream(
+    prompt: str | None = None,
+    messages: list[dict] | None = None,
+    model: str = DEFAULT_MODEL,
+    thinking: bool = False,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    max_continuaciones: int = DEFAULT_MAX_CONTINUACIONES,
+) -> Iterator[str]:
+    """Como chat(), pero emite tokens a medida que llegan (offline)."""
+    msgs = _preparar_mensajes(prompt, messages)
+    client = _get_client()
+
+    def _abrir(usar_think: bool):
+        kwargs = {
+            "model": model,
+            "messages": msgs,
+            "options": {"num_predict": max_tokens},
+            "stream": True,
+            "keep_alive": "30m",
+        }
+        if usar_think:
+            kwargs["think"] = thinking
+        return client.chat(**kwargs)
+
+    for intento in range(max_continuaciones + 1):
+        try:
+            stream = _abrir(True)
+        except TypeError:
+            # Versión de ollama sin soporte de `think`.
+            if not thinking:
+                for m in reversed(msgs):
+                    if m.get("role") == "user":
+                        m["content"] = f"/no_think {m['content']}"
+                        break
+            stream = _abrir(False)
+
+        fragmento = ""
+        done_reason = "stop"
+        for chunk in stream:
+            if isinstance(chunk, dict):
+                msg = chunk.get("message") or {}
+                delta = msg.get("content") or ""
+                dr = chunk.get("done_reason")
+            else:
+                delta = chunk.message.content or ""
+                dr = getattr(chunk, "done_reason", None)
+            if delta:
+                fragmento += delta
+                yield delta
+            if dr:
+                done_reason = dr
+
+        if done_reason != "length":
+            return
+
+        if intento >= max_continuaciones:
+            yield (
+                f"\n\n[⚠️ Respuesta cortada tras {max_continuaciones + 1} "
+                f"llamadas de {max_tokens} tokens. Pide 'continúa' para seguir.]"
+            )
+            return
+
+        msgs.append({"role": "assistant", "content": fragmento})
+        msgs.append({"role": "user", "content": CONTINUATION_PROMPT})
 
 
 if __name__ == "__main__":

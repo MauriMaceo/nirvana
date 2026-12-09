@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 
-from ..providers.groq import _get_client, DEFAULT_MODEL
+from ..providers.groq import _get_client, _preparar_mensajes, DEFAULT_MODEL
 from . import tools as _tools
 
 
@@ -41,6 +41,12 @@ def run(
     else:
         messages = [dict(m) for m in messages]
 
+    # El agente también necesita el SYSTEM_PROMPT (persona, formato en
+    # cascada y reglas de ecuaciones). Antes no se añadía y el modelo
+    # respondía sin contexto de rol, lo que hacía que el agente
+    # "no funcionara bien".
+    messages = _preparar_mensajes(None, messages)
+
     client = _get_client()
     schemas = _tools.schemas()
 
@@ -61,7 +67,7 @@ def run(
                 texto += (
             "\n\n[⚠️ Respuesta cortada por el límite de tokens. "
             "Pide 'continúa' para seguir.]")
-            return textot or ""
+            return texto
 
         messages.append({
             "role": "assistant",
