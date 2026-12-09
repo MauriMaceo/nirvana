@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -47,7 +49,8 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Ajustes de Artificial Nirvana")
         self.setModal(True)
-        self.setMinimumWidth(560)
+        self.setMinimumSize(560, 520)
+        self.resize(620, 700)
 
         self._config = copy.deepcopy(config)
         self._catalog = catalog
@@ -57,10 +60,23 @@ class SettingsDialog(QDialog):
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(12)
 
-        root.addWidget(self._build_identity_group())
-        root.addWidget(self._build_model_group())
-        root.addWidget(self._build_voice_group())
-        root.addWidget(self._build_appearance_group())
+        scroll = QScrollArea()
+        scroll.setObjectName("SettingsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 4, 0)
+        content_layout.setSpacing(10)
+        content_layout.addWidget(self._build_identity_group())
+        content_layout.addWidget(self._build_model_group())
+        content_layout.addWidget(self._build_voice_group())
+        content_layout.addWidget(self._build_wake_group())
+        content_layout.addWidget(self._build_appearance_group())
 
         note = QLabel(
             "La configuración se guarda en un TOML local. La clave API "
@@ -69,7 +85,11 @@ class SettingsDialog(QDialog):
         )
         note.setObjectName("FieldHint")
         note.setWordWrap(True)
-        root.addWidget(note)
+        content_layout.addWidget(note)
+        content_layout.addStretch(1)
+
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -163,6 +183,36 @@ class SettingsDialog(QDialog):
         form.addRow("", self.tts_check)
         return group
 
+    def _build_wake_group(self) -> QGroupBox:
+        group = QGroupBox("Conversación automática")
+        form = QFormLayout(group)
+        form.setContentsMargins(10, 12, 10, 8)
+        form.setSpacing(9)
+
+        self.wake_check = QCheckBox(
+            "Escuchar el nombre del asistente en segundo plano"
+        )
+        self.wake_check.toggled.connect(self._update_wake_state)
+        form.addRow("", self.wake_check)
+
+        self.wake_phrases = QLineEdit()
+        self.wake_phrases.setPlaceholderText(
+            "Alias separados por comas (opcional)"
+        )
+        form.addRow("Otras palabras", self.wake_phrases)
+
+        hint = QLabel(
+            f"Di «{self._config.profile.name}» y la app empezará a "
+            "escuchar tu pregunta. Se pausa sola mientras habla o "
+            "responde. El icono de la bandeja permite activarla y "
+            "mostrar la ventana."
+        )
+        hint.setObjectName("FieldHint")
+        hint.setWordWrap(True)
+        form.addRow("", hint)
+
+        return group
+
     def _build_appearance_group(self) -> QGroupBox:
         group = QGroupBox("Apariencia")
         form = QFormLayout(group)
@@ -194,6 +244,9 @@ class SettingsDialog(QDialog):
         self.api_key_edit.setText(self._config.llm.api_key)
 
         self.tts_check.setChecked(self._config.tts.enabled)
+        self.wake_check.setChecked(self._config.wake.enabled)
+        self.wake_phrases.setText(self._config.wake.phrases)
+        self._update_wake_state(self._config.wake.enabled)
         self._select_data(self.theme_combo, self._config.ui.theme)
         self.font_spin.setValue(self._config.ui.font_size)
 
@@ -240,6 +293,9 @@ class SettingsDialog(QDialog):
     def _update_preview_state(self) -> None:
         self.preview_btn.setEnabled(bool(self.voice_combo.currentData()))
 
+    def _update_wake_state(self, enabled: bool) -> None:
+        self.wake_phrases.setEnabled(bool(enabled))
+
     def _preview(self) -> None:
         voice_id = self.voice_combo.currentData()
         if voice_id:
@@ -274,6 +330,8 @@ class SettingsDialog(QDialog):
         config.llm.model = model
         config.llm.api_key = self.api_key_edit.text().strip()
         config.tts.enabled = self.tts_check.isChecked()
+        config.wake.enabled = self.wake_check.isChecked()
+        config.wake.phrases = self.wake_phrases.text().strip()
         config.ui.theme = str(self.theme_combo.currentData() or "light")
         config.ui.font_size = self.font_spin.value()
         self._result_config = config.normalized()

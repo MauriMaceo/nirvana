@@ -78,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Arranca sin cargar el reconocimiento de voz local.",
     )
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        help="Arranca minimizado en la bandeja del sistema.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -96,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from .adapters.ui.qt.app import run
 
-        return run(assistant)
+        return run(assistant, background=args.background)
     except Exception as exc:
         print(
             f"[Artificial Nirvana] Error en la interfaz: "

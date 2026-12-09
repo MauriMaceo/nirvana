@@ -16,7 +16,7 @@ from artificial_nirvana.adapters.ui.qt.app import MainWindow
 from artificial_nirvana.adapters.ui.qt.settings import SettingsDialog
 from artificial_nirvana.config import VoiceCatalog
 from artificial_nirvana.core.assistant import Assistant
-from artificial_nirvana.core.models import AppConfig, AssistantProfile
+from artificial_nirvana.core.models import AppConfig, AssistantProfile, WakeSettings
 
 
 class FakeModel:
@@ -65,6 +65,43 @@ class FakeTTS:
 
     def open_stream(self):
         return FakeSink()
+
+    @property
+    def is_speaking(self):
+        return False
+
+
+class FakeSTT:
+    wake_supported = True
+
+    def __init__(self):
+        self.name = ""
+        self.started: list[tuple] = []
+        self.stopped = 0
+        self.listen_calls = 0
+        self.wake_running = False
+
+    def set_name(self, name):
+        self.name = name
+
+    def preload(self):
+        pass
+
+    def listen(self, **kwargs):
+        self.listen_calls += 1
+        return ""
+
+    def stop_listening(self):
+        pass
+
+    def start_wake_listener(self, on_wake, words):
+        self.started.append((on_wake, tuple(words)))
+        self.wake_running = True
+        return True
+
+    def stop_wake_listener(self):
+        self.stopped += 1
+        self.wake_running = False
 
 
 class MemoryStore:
@@ -195,3 +232,112 @@ def test_settings_dialog_filters_voices_by_gender(qapp):
     ]
     assert "es_AR-daniela-high" in voices
     assert "es_ES-davefx-medium" not in voices
+
+
+def test_settings_dialog_edits_auto_conversation(qapp):
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    config = AppConfig(
+        wake=WakeSettings(enabled=True, phrases="oye nirvana, hey")
+    )
+    dialog = SettingsDialog(config, catalog)
+    assert dialog.wake_check.isChecked() is True
+    assert dialog.wake_phrases.text() == "oye nirvana, hey"
+    assert dialog.wake_phrases.isEnabled() is True
+
+    dialog.wake_check.setChecked(False)
+    assert dialog.wake_phrases.isEnabled() is False
+
+
+def test_wake_detection_starts_listening(qapp, tmp_path: Path):
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    config = AppConfig(wake=WakeSettings(enabled=True))
+    stt = FakeSTT()
+    assistant = Assistant(
+        config,
+        MemoryStore(config),
+        catalog,
+        Path(__file__).parent.parent / "voices",
+        chat_model_factory=lambda cfg: FakeModel(),
+        tts_factory=lambda cfg, voice: FakeTTS(voice),
+        stt=stt,
+    )
+    window = MainWindow(assistant)
+    window._wake_timer.stop()
+    window.show()
+    qapp.processEvents()
+
+    window._sync_wake()
+    assert window._wake_running is True
+    assert stt.started
+    assert stt.started[-1][1] == ("Nirvana",)
+
+    # Simula que Vosk oyó el nombre.
+    window.wake_detected.emit()
+    for _ in range(200):
+        qapp.processEvents()
+        if stt.listen_calls and not window._listening:
+            break
+        time.sleep(0.005)
+
+    assert stt.stopped >= 1
+    assert stt.listen_calls >= 1
+    assert window._listening is False
+    window.close()
+
+
+def test_theme_toggle_switches_and_persists(qapp, tmp_path: Path):
+    assistant = make_assistant(tmp_path)
+    window = MainWindow(assistant)
+    window._wake_timer.stop()
+    assert window._theme == "light"
+    assert window._theme_btn.text() == "☾"
+
+    window._toggle_theme()
+    assert assistant.config.ui.theme == "dark"
+    assert window._theme == "dark"
+    assert window._theme_btn.text() == "☀"
+
+    window._toggle_theme()
+    assert assistant.config.ui.theme == "light"
+    assert window._theme == "light"
+    window.close()
+
+
+def test_wake_in_background_does_not_show_window(qapp, tmp_path: Path):
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    config = AppConfig(wake=WakeSettings(enabled=True))
+    stt = FakeSTT()
+    assistant = Assistant(
+        config,
+        MemoryStore(config),
+        catalog,
+        Path(__file__).parent.parent / "voices",
+        chat_model_factory=lambda cfg: FakeModel(),
+        tts_factory=lambda cfg, voice: FakeTTS(voice),
+        stt=stt,
+    )
+    window = MainWindow(assistant)
+    window._wake_timer.stop()
+    window.show()
+    qapp.processEvents()
+    window.hide()
+    qapp.processEvents()
+    assert window.isVisible() is False
+
+    window.wake_detected.emit()
+    for _ in range(200):
+        qapp.processEvents()
+        if stt.listen_calls:
+            break
+        time.sleep(0.005)
+
+    assert stt.listen_calls >= 1
+    assert window.isVisible() is False
+    window.close()
+

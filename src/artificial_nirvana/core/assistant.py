@@ -84,6 +84,57 @@ class Assistant:
         return self._stt is not None
 
     @property
+    def supports_wake_word(self) -> bool:
+        with self._lock:
+            stt = self._stt
+        if stt is None:
+            return False
+        starter = getattr(stt, "start_wake_listener", None)
+        available = getattr(stt, "wake_supported", True)
+        return callable(starter) and bool(available)
+
+    @property
+    def is_wake_running(self) -> bool:
+        with self._lock:
+            stt = self._stt
+        if stt is None:
+            return False
+        return bool(getattr(stt, "wake_running", False))
+
+    @property
+    def is_speaking(self) -> bool:
+        with self._lock:
+            tts = self._tts
+        if tts is None:
+            return False
+        value = getattr(tts, "is_speaking", False)
+        return bool(value() if callable(value) else value)
+
+    def wake_words(self) -> list[str]:
+        with self._lock:
+            return self._config.wake.wake_words(self._config.profile.name)
+
+    def start_wake_listener(self, on_wake) -> bool:
+        with self._lock:
+            stt = self._stt
+            words = self._config.wake.wake_words(self._config.profile.name)
+        if stt is None:
+            return False
+        starter = getattr(stt, "start_wake_listener", None)
+        if not callable(starter):
+            return False
+        return bool(starter(on_wake, words))
+
+    def stop_wake_listener(self) -> None:
+        with self._lock:
+            stt = self._stt
+        if stt is None:
+            return
+        stopper = getattr(stt, "stop_wake_listener", None)
+        if callable(stopper):
+            stopper()
+
+    @property
     def conversation(self) -> Conversation:
         assert self._conversation is not None
         return self._conversation

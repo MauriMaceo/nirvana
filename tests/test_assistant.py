@@ -64,6 +64,7 @@ class FakeTTS:
         self.sinks: list[FakeSink] = []
         self.spoken: list[str] = []
         self.preloaded = False
+        self.speaking = False
 
     def preload(self):
         self.preloaded = True
@@ -81,12 +82,21 @@ class FakeTTS:
         self.sinks.append(sink)
         return sink
 
+    @property
+    def is_speaking(self):
+        return self.speaking
+
 
 class FakeSTT:
     def __init__(self):
         self.name = ""
         self.preloaded = False
         self.stopped = 0
+        self.wake_started: list[tuple] = []
+        self.wake_stopped = 0
+        self.wake_supported = True
+        self.wake_running = False
+        self.on_wake = None
 
     def set_name(self, name):
         self.name = name
@@ -99,6 +109,16 @@ class FakeSTT:
 
     def stop_listening(self):
         self.stopped += 1
+
+    def start_wake_listener(self, on_wake, words):
+        self.wake_started.append((on_wake, tuple(words)))
+        self.on_wake = on_wake
+        self.wake_running = True
+        return True
+
+    def stop_wake_listener(self):
+        self.wake_stopped += 1
+        self.wake_running = False
 
 
 def make_catalog(tmp_path: Path) -> VoiceCatalog:
@@ -234,3 +254,43 @@ def test_assistant_without_stt_reports_it(tmp_path: Path):
     assistant, _, _, _ = build(tmp_path)
     assert assistant.has_stt is False
     assistant.stop_listening()  # no debe lanzar
+
+
+def test_assistant_wake_word_delegates_to_stt(tmp_path: Path):
+    config = AppConfig()
+    store = InMemoryStore(config)
+    stt = FakeSTT()
+    assistant = Assistant(
+        config,
+        store,
+        make_catalog(tmp_path),
+        tmp_path,
+        chat_model_factory=lambda cfg: FakeModel(),
+        tts_factory=lambda cfg, voice: FakeTTS(voice),
+        stt=stt,
+    )
+    assert assistant.supports_wake_word is True
+    assert assistant.wake_words() == ["Nirvana"]
+
+    detected: list[str] = []
+    assert assistant.start_wake_listener(lambda: detected.append("x")) is True
+    assert stt.wake_started
+    on_wake, words = stt.wake_started[-1]
+    assert words == ("Nirvana",)
+    on_wake()
+    assert detected == ["x"]
+
+    assistant.stop_wake_listener()
+    assert stt.wake_stopped == 1
+
+    new = assistant.config
+    new.wake.phrases = "oye nirvana, hey"
+    assistant.apply_config(new)
+    assert assistant.wake_words() == ["Nirvana", "oye nirvana", "hey"]
+
+
+def test_assistant_is_speaking_delegates_to_tts(tmp_path: Path):
+    assistant, _, _, ttss = build(tmp_path)
+    assert assistant.is_speaking is False
+    ttss[0].speaking = True
+    assert assistant.is_speaking is True

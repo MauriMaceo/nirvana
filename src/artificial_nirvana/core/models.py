@@ -118,6 +118,30 @@ class TTSSettings:
 
 
 @dataclass
+class WakeSettings:
+    """Conversación automática por palabra de activación."""
+
+    enabled: bool = False
+    phrases: str = ""
+
+    def normalized(self) -> "WakeSettings":
+        return replace(self, phrases=" ".join(self.phrases.split()))
+
+    def wake_words(self, assistant_name: str) -> list[str]:
+        """Nombre del asistente + alias escritos a mano, sin duplicados."""
+        raw = [assistant_name, *self.phrases.replace(";", ",").split(",")]
+        seen: set[str] = set()
+        result: list[str] = []
+        for item in raw:
+            word = " ".join(item.split())
+            key = word.casefold()
+            if word and key not in seen:
+                seen.add(key)
+                result.append(word)
+        return result
+
+
+@dataclass
 class UISettings:
     """Preferencias de la interfaz."""
 
@@ -143,14 +167,16 @@ class AppConfig:
     profile: AssistantProfile = field(default_factory=AssistantProfile)
     llm: LLMSettings = field(default_factory=LLMSettings)
     tts: TTSSettings = field(default_factory=TTSSettings)
+    wake: WakeSettings = field(default_factory=WakeSettings)
     ui: UISettings = field(default_factory=UISettings)
 
     def normalized(self) -> "AppConfig":
         profile = self.profile.normalized()
         llm = self.llm.normalized()
         tts = self.tts.normalized()
+        wake = self.wake.normalized()
         ui = self.ui.normalized()
-        return AppConfig(profile=profile, llm=llm, tts=tts, ui=ui)
+        return AppConfig(profile=profile, llm=llm, tts=tts, wake=wake, ui=ui)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -175,6 +201,10 @@ class AppConfig:
                 "noise_scale": self.tts.noise_scale,
                 "noise_w_scale": self.tts.noise_w_scale,
             },
+            "wake": {
+                "enabled": self.wake.enabled,
+                "phrases": self.wake.phrases,
+            },
             "ui": {
                 "theme": self.ui.theme,
                 "font_size": self.ui.font_size,
@@ -188,6 +218,7 @@ class AppConfig:
         assistant = data.get("assistant", {}) or {}
         llm = data.get("llm", {}) or {}
         tts = data.get("tts", {}) or {}
+        wake = data.get("wake", {}) or {}
         ui = data.get("ui", {}) or {}
 
         return cls(
@@ -211,6 +242,10 @@ class AppConfig:
                 length_scale=float(tts.get("length_scale", 1.2)),
                 noise_scale=float(tts.get("noise_scale", 0.35)),
                 noise_w_scale=float(tts.get("noise_w_scale", 0.85)),
+            ),
+            wake=WakeSettings(
+                enabled=bool(wake.get("enabled", False)),
+                phrases=str(wake.get("phrases", "")),
             ),
             ui=UISettings(
                 theme=str(ui.get("theme", "light")),

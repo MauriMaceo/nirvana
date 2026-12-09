@@ -44,6 +44,8 @@ class PiperTTS:
         self._shutdown = threading.Event()
         self._workers: set[threading.Thread] = set()
         self._workers_lock = threading.Lock()
+        self._sinks: set["_PiperSpeechSink"] = set()
+        self._sinks_lock = threading.Lock()
 
     # --- carga ---------------------------------------------------------
 
@@ -78,6 +80,13 @@ class PiperTTS:
     def shutdown(self) -> None:
         """Detiene el audio y espera a la carga en curso."""
         self._shutdown.set()
+        with self._sinks_lock:
+            sinks = list(self._sinks)
+        for sink in sinks:
+            try:
+                sink.cancel()
+            except Exception:
+                pass
         self.stop()
         with self._workers_lock:
             workers = list(self._workers)
@@ -86,6 +95,26 @@ class PiperTTS:
         if self._preload_thread is not None:
             self._preload_thread.join(timeout=5.0)
             self._preload_thread = None
+
+    def _register_sink(self, sink: "_PiperSpeechSink") -> None:
+        with self._sinks_lock:
+            self._sinks.add(sink)
+
+    def _unregister_sink(self, sink: "_PiperSpeechSink") -> None:
+        with self._sinks_lock:
+            self._sinks.discard(sink)
+
+    @property
+    def is_speaking(self) -> bool:
+        """True mientras quede audio por reproducir o una síntesis activa."""
+        with self._workers_lock:
+            if self._workers:
+                return True
+        with self._sinks_lock:
+            if self._sinks:
+                return True
+        with self._output_lock:
+            return self._output_stream is not None
 
     # --- síntesis ------------------------------------------------------
 
@@ -324,6 +353,7 @@ class _PiperSpeechSink:
         self._closed = False
         self._cancelled = False
         self._worker = threading.Thread(target=self._work, daemon=True)
+        self._tts._register_sink(self)
         self._worker.start()
 
     def feed(self, text: str) -> None:
@@ -359,16 +389,19 @@ class _PiperSpeechSink:
         self._tts.stop()
 
     def _work(self) -> None:
-        while True:
-            frase = self._queue.get()
-            if frase is None:
-                return
-            if self._cancelled or self._generation != self._tts.generation:
-                continue
-            try:
-                self._tts._speak_impl(frase, self._generation)
-            except Exception:
-                pass
+        try:
+            while True:
+                frase = self._queue.get()
+                if frase is None:
+                    return
+                if self._cancelled or self._generation != self._tts.generation:
+                    continue
+                try:
+                    self._tts._speak_impl(frase, self._generation)
+                except Exception:
+                    pass
+        finally:
+            self._tts._unregister_sink(self)
 
 
 # --- compatibilidad con pruebas/uso aislado ---------------------------

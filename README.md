@@ -26,6 +26,11 @@ en `artificial_nirvana` y se lanza con el comando `nirvana`.
 - **STT local híbrido**: Vosk para turnos cortos y NeMo FastConformer ES
   (`sherpa-onnx`) para frases largas. Captura multiplataforma con
   `sounddevice` y respaldo `arecord` en Linux.
+- **Conversación automática por palabra de activación**: di el nombre del
+  asistente («Nirvana») mientras trabajas y la app empieza a escuchar. Se
+  activa desde Ajustes y se pausa sola mientras habla o responde.
+- **Icono de bandeja**: mostrar/ocultar la ventana, escuchar ahora, activar
+  la conversación automática y salir, sin depender de la ventana abierta.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
 - **Tests del núcleo** con modelos, voz y almacenamiento falsos.
 
@@ -120,6 +125,7 @@ Opciones útiles:
 ```bash
 nirvana --config /ruta/a/config.toml
 nirvana --no-voice       # no carga el STT local
+nirvana --background     # arranca minimizado en la bandeja
 ```
 
 ---
@@ -155,6 +161,10 @@ length_scale = 1.2
 noise_scale = 0.35
 noise_w_scale = 0.85
 
+[wake]
+enabled = false             # conversación automática por nombre
+phrases = ""                # alias extra separados por comas
+
 [ui]
 theme = "light"
 font_size = 14
@@ -183,7 +193,10 @@ un gestor de secretos.
 | `NIRVANA_MAX_TOKENS` | `MADISON_MAX_TOKENS` | Tokens por llamada |
 | `NIRVANA_MAX_CONT` | `MADISON_MAX_CONT` | Continuaciones máximas |
 | `NIRVANA_STT_BACKEND` | `MADISON_STT_BACKEND` | `hibrido`, `vosk`, `es`, `parakeet` |
-| `NIRVANA_STT_SILENCIO` | `MADISON_STT_SILENCIO` | Silencio de fin de turno |
+| `NIRVANA_STT_SILENCIO` | `MADISON_STT_SILENCIO` | Silencio de fin de turno (0.4 s) |
+| `NIRVANA_STT_PAUSA` | `MADISON_STT_PAUSA` | Espera extra si la frase queda a medias (1.2 s) |
+| `NIRVANA_STT_SILENCIO_INICIAL` | `MADISON_STT_SILENCIO_INICIAL` | Tiempo para empezar a hablar (4 s) |
+| `NIRVANA_STT_VOSK_MAX` | `MADISON_STT_VOSK_MAX` | Duración máxima que se resuelve con Vosk sin NeMo (2 s) |
 | `NIRVANA_STT_MODEL` | `MADISON_STT_MODEL` | Modelo NeMo/sherpa |
 | `NIRVANA_VOSK_MODEL` | `MADISON_VOSK_MODEL` | Modelo Vosk |
 | `NIRVANA_INPUT_DEVICE` | `MADISON_INPUT_DEVICE` | Índice/nombre del micrófono para `sounddevice` |
@@ -326,17 +339,65 @@ entre su tecnología y los tipos del dominio.
   respuesta en curso (barge-in): se corta el audio y el streaming anterior,
   y arranca el turno nuevo.
 - **Nueva conversación**: limpia el contexto y vuelve al estado inicial.
+- **Conversación automática**: actívala en **Ajustes ⚙ → Conversación
+  automática**. Mientras trabaja en segundo plano, la app escucha solo el
+  nombre del asistente; al oírlo empieza a escuchar tu pregunta sin abrir la
+  ventana. Se pausa automáticamente mientras habla, escucha o responde, para
+  no activarse con su propia voz. Puedes añadir alias separados por comas
+  (por ejemplo `oye nirvana, hey nirvana`).
+- **Tema claro/oscuro**: el botón ☾/☀ de la cabecera cambia el tema al
+  instante y lo guarda. También se elige en **Ajustes ⚙ → Apariencia**.
+- **Icono de bandeja**: con la app abierta aparece un icono en la bandeja
+  del sistema (área de notificación en Windows). Su menú permite:
+  - **Mostrar ventana**.
+  - **Escuchar ahora** (equivale al micrófono).
+  - **Conversación automática** (activar/desactivar el modo).
+  - **Salir**.
+  Si la conversación automática está activa, cerrar la ventana la oculta en
+  lugar de terminarla, y la app sigue escuchando el nombre en segundo plano.
 - **Ajustes ⚙**:
   - Nombre del asistente.
   - Idioma y género de la voz.
   - Voz concreta y botón **Probar**.
   - Proveedor, modelo y clave API.
   - Activar/desactivar respuesta por audio.
+  - Conversación automática y sus alias.
   - Tema claro/oscuro y tamaño del texto.
 
 La configuración se aplica al guardar y se persiste en el TOML. Los cambios
 de modelo o de voz reconstruyen solo el adaptador afectado; la conversación
 actual se conserva.
+
+### Cómo funciona la conversación automática
+
+La detección usa **Vosk en modo de reconocimiento libre**, no una gramática
+restringida: forzar la gramática hacía que Vosk transcribiera cualquier frase
+como la palabra clave y generaba falsos positivos. Para reducir activaciones
+accidentales solo se aceptan segmentos cortos (1–3 palabras) que coincidan
+con el nombre o un alias, incluidas variantes habituales del nombre.
+
+El detector se detiene cuando la app está escuchando, pensando o hablando, y
+se reanuda un instante después. Así no se activa con su propia voz ni con la
+respuesta que está reproduciendo.
+
+En Linux el icono aparece en la bandeja según el escritorio: en KDE o XFCE
+funciona directamente; en GNOME puede requerir la extensión *AppIndicator*.
+En Windows aparece en el área de notificación. Un botón propio en la barra de
+tareas requeriría una extensión nativa del shell, por eso la opción
+multiplataforma es el icono de bandeja.
+
+### Latencia y pausas al hablar
+
+El turno se cierra en cuanto pasan **0,4 s** de silencio, para responder
+antes. Pero si el reconocimiento termina en un conector (“y”, “pero”, “que”,
+“para”…), se entiende que el usuario está pensando y se le concede una
+**pausa extra de hasta 1,2 s** antes de cerrar el turno. Así las frases
+completas se responden rápido y las pausas naturales no cortan la idea.
+
+Tras decir el nombre hay **4 s** para empezar a hablar. Además, los turnos
+de hasta 2 s se resuelven solo con Vosk y se evita el coste de NeMo; este
+último queda para frases largas. El TTS empieza a hablar con la primera
+frase o cláusula, sin esperar a que el modelo termine toda la respuesta.
 
 ---
 
@@ -355,7 +416,8 @@ Cubren:
 - Persistencia TOML y permisos.
 - Catálogo de voces por idioma/género.
 - Reconstrucción de adaptadores al cambiar configuración.
-- Humo de la UI Qt en modo offscreen.
+- Detección de la palabra de activación y normalización del texto.
+- Humo de la UI Qt en modo offscreen, incluida la activación por nombre.
 
 ---
 
@@ -394,8 +456,17 @@ validada y el usuario lo confirme.
   segundos en dar el primer token.
 - **STT**: palabras de una sílaba siguen siendo ambiguas para cualquier ASR;
   el híbrido Vosk + NeMo reduce mucho los fallos, no los elimina.
-- **Barge-in**: se activa al pulsar el micrófono o enviar otro mensaje; no
-  hay detección de voz continua sin pulsar el botón.
+- **Conversación automática**: usa Vosk y consume CPU de forma continua
+  mientras está activa. En equipos modestos puede notarse; desactívala desde
+  Ajustes o el icono de bandeja. Sigue siendo posible algún falso positivo
+  con palabras que suenen parecido al nombre.
+- **Bandeja en GNOME**: el icono puede no verse sin la extensión
+  *AppIndicator and KStatusNotifierItem Support*. En Windows aparece en el
+  área de notificación.
+- **Barge-in**: se activa al pulsar el micrófono o enviar otro mensaje. La
+  conversación automática detecta el nombre para *empezar* a escuchar, pero
+  interrumpir una respuesta a media frase sigue requiriendo el botón o un
+  mensaje nuevo.
 - **Voces**: si falta el archivo `.onnx`, se usa la voz del sistema, que no
   respeta el género elegido.
 - **Windows**: el STT usa `sounddevice`; `arecord` y `spd-say` son solo

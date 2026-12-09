@@ -41,7 +41,9 @@ class MessageBubble(QFrame):
         layout.setSpacing(3)
 
         self._sender = QLabel(sender)
-        self._sender.setObjectName("SenderLabel")
+        self._sender.setObjectName(
+            "UserSender" if role == "user" else "SenderLabel"
+        )
         self._text = QLabel()
         self._text.setObjectName(
             "UserText" if role == "user" else "AssistantText"
@@ -91,8 +93,8 @@ class ChatView(QScrollArea):
         self._container = QWidget()
         self._container.setObjectName("ChatContainer")
         self._layout = QVBoxLayout(self._container)
-        self._layout.setContentsMargins(24, 20, 24, 20)
-        self._layout.setSpacing(14)
+        self._layout.setContentsMargins(26, 22, 26, 22)
+        self._layout.setSpacing(16)
         self._layout.addStretch(1)
         self.setWidget(self._container)
 
@@ -100,6 +102,7 @@ class ChatView(QScrollArea):
         self._empty: QWidget | None = None
         self._empty_title: QLabel | None = None
         self._empty_hint: QLabel | None = None
+        self._empty_avatar: QLabel | None = None
 
     # --- contenido -----------------------------------------------------
 
@@ -107,9 +110,14 @@ class ChatView(QScrollArea):
         self._remove_empty()
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(0, 80, 0, 0)
-        layout.setSpacing(10)
+        layout.setContentsMargins(0, 64, 0, 0)
+        layout.setSpacing(12)
         layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        avatar = QLabel((assistant_name[:1] or "N").upper())
+        avatar.setObjectName("EmptyAvatar")
+        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar.setFixedSize(68, 68)
 
         title = QLabel(f"Hola, soy {assistant_name}")
         title.setObjectName("EmptyTitle")
@@ -118,7 +126,11 @@ class ChatView(QScrollArea):
         hint_label.setObjectName("EmptyHint")
         hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint_label.setWordWrap(True)
+        hint_label.setMaximumWidth(520)
 
+        layout.addWidget(
+            avatar, 0, Qt.AlignmentFlag.AlignHCenter
+        )
         layout.addWidget(title)
         layout.addWidget(hint_label)
         layout.addStretch(1)
@@ -127,10 +139,15 @@ class ChatView(QScrollArea):
         self._empty = widget
         self._empty_title = title
         self._empty_hint = hint_label
+        self._empty_avatar = avatar
 
     def set_empty_name(self, assistant_name: str) -> None:
         if self._empty_title is not None:
             self._empty_title.setText(f"Hola, soy {assistant_name}")
+        if self._empty_avatar is not None:
+            self._empty_avatar.setText(
+                (assistant_name[:1] or "N").upper()
+            )
 
     def add_message(
         self, role: str, sender: str, text: str
@@ -168,11 +185,13 @@ class ChatView(QScrollArea):
             item = self._layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         self._bubbles.clear()
         self._empty = None
         self._empty_title = None
         self._empty_hint = None
+        self._empty_avatar = None
         self.show_empty(assistant_name, hint)
 
     def set_theme(self, theme: str) -> None:
@@ -191,7 +210,9 @@ class ChatView(QScrollArea):
         if self._empty is None:
             return
         self._layout.removeWidget(self._empty)
+        self._empty.hide()
         self._empty.deleteLater()
         self._empty = None
         self._empty_title = None
         self._empty_hint = None
+        self._empty_avatar = None

@@ -6,7 +6,15 @@ import sys
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPalette,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -14,8 +22,10 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
+    QSystemTrayIcon,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -24,8 +34,30 @@ from PySide6.QtWidgets import (
 from ....adapters.tts.piper import PiperTTS
 from ....core.assistant import Assistant
 from .settings import SettingsDialog
-from .theme import build_qss
+from .theme import build_qss, colors
 from .widgets import ChatView
+
+
+def _build_palette(theme: str) -> QPalette:
+    """Paleta nativa para que Fusion dibuje bien los controles en oscuro."""
+    c = colors(theme)
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(c["bg"]))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(c["text"]))
+    palette.setColor(QPalette.ColorRole.Base, QColor(c["input_bg"]))
+    palette.setColor(QPalette.ColorRole.AlternateBase, QColor(c["panel_alt"]))
+    palette.setColor(QPalette.ColorRole.Text, QColor(c["text"]))
+    palette.setColor(QPalette.ColorRole.Button, QColor(c["panel"]))
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor(c["text"]))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(c["panel"]))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(c["text"]))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(c["accent"]))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#ffffff"))
+    palette.setColor(
+        QPalette.ColorRole.PlaceholderText, QColor(c["muted"])
+    )
+    palette.setColor(QPalette.ColorRole.Link, QColor(c["accent"]))
+    return palette
 
 
 class StreamWorker(QObject):
@@ -111,6 +143,8 @@ class ListenWorker(QObject):
 
 
 class MainWindow(QMainWindow):
+    wake_detected = Signal()
+
     def __init__(self, assistant: Assistant) -> None:
         super().__init__()
         self.assistant = assistant
@@ -118,6 +152,14 @@ class MainWindow(QMainWindow):
         self._busy = False
         self._listening = False
         self._closing = False
+        self._really_quit = False
+        self._wake_running = False
+        self._wake_failed = False
+        self._wake_dead_ticks = 0
+        self._settings_open = False
+        self._wake_word_key: tuple[str, ...] = ()
+        self._tray: QSystemTrayIcon | None = None
+        self._wake_action: QAction | None = None
         self._stream_bubble = None
         self._stream_text = ""
         self._stream_worker: StreamWorker | None = None
@@ -131,7 +173,15 @@ class MainWindow(QMainWindow):
         self._apply_theme()
         self._update_header()
         self._show_welcome()
+        self._setup_tray()
+        self.wake_detected.connect(self._on_wake_detected)
+        self._wake_timer = QTimer(self)
+        self._wake_timer.setInterval(700)
+        self._wake_timer.timeout.connect(self._sync_wake)
+        self._wake_timer.start()
+
         self.assistant.preload()
+        self._sync_wake()
 
     # --- construcción --------------------------------------------------
 
@@ -158,9 +208,12 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(22, 12, 18, 12)
         row.setSpacing(12)
 
-        dot = QLabel()
-        dot.setObjectName("AccentDot")
-        row.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        avatar = QLabel((self.assistant.config.profile.name[:1] or "N").upper())
+        avatar.setObjectName("HeaderAvatar")
+        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar.setFixedSize(34, 34)
+        self._header_avatar = avatar
+        row.addWidget(avatar, 0, Qt.AlignmentFlag.AlignVCenter)
 
         titles = QVBoxLayout()
         titles.setSpacing(1)
@@ -179,6 +232,12 @@ class MainWindow(QMainWindow):
         self._new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._new_btn.clicked.connect(self._new_conversation)
         row.addWidget(self._new_btn, 0)
+
+        self._theme_btn = QToolButton()
+        self._theme_btn.setObjectName("IconButton")
+        self._theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._theme_btn.clicked.connect(self._toggle_theme)
+        row.addWidget(self._theme_btn, 0)
 
         self._settings_btn = QToolButton()
         self._settings_btn.setObjectName("IconButton")
@@ -235,8 +294,37 @@ class MainWindow(QMainWindow):
     # --- tema y estado -------------------------------------------------
 
     def _apply_theme(self) -> None:
-        self.setStyleSheet(build_qss(self._theme))
+        font_size = self.assistant.config.ui.font_size
+        self.setStyleSheet(build_qss(self._theme, font_size))
         self._chat.set_theme(self._theme)
+        app = QApplication.instance()
+        if app is not None:
+            app.setPalette(_build_palette(self._theme))
+        self._update_theme_button()
+
+    def _update_theme_button(self) -> None:
+        if not hasattr(self, "_theme_btn"):
+            return
+        dark = self._theme == "dark"
+        self._theme_btn.setText("☀" if dark else "☾")
+        self._theme_btn.setToolTip(
+            "Cambiar a tema claro" if dark else "Cambiar a tema oscuro"
+        )
+
+    def _toggle_theme(self) -> None:
+        try:
+            config = self.assistant.config
+            config.ui.theme = "dark" if self._theme == "light" else "light"
+            self.assistant.apply_config(config)
+        except Exception as exc:
+            self._set_status(f"No se pudo cambiar el tema: {exc}")
+            return
+        self._theme = self.assistant.config.ui.theme
+        self._apply_theme()
+        self._set_status(
+            "Tema oscuro." if self._theme == "dark" else "Tema claro."
+        )
+        QTimer.singleShot(1800, self._clear_status)
 
     def _update_header(self) -> None:
         config = self.assistant.config
@@ -249,6 +337,8 @@ class MainWindow(QMainWindow):
         )
         self.setWindowTitle(f"Artificial Nirvana — {name}")
         self._chat.set_empty_name(name)
+        if hasattr(self, "_header_avatar"):
+            self._header_avatar.setText((name[:1] or "N").upper())
 
     def _welcome_hint(self) -> str:
         if not self.assistant.has_api_key():
@@ -285,6 +375,207 @@ class MainWindow(QMainWindow):
         style.unpolish(self._mic_btn)
         style.polish(self._mic_btn)
 
+    # --- bandeja y conversación automática -----------------------------
+
+    def _tray_icon(self) -> QIcon:
+        size = 64
+        pix = QPixmap(size, size)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#5b5bd6"))
+            painter.drawEllipse(6, 6, size - 12, size - 12)
+            initial = (self.assistant.config.profile.name[:1] or "N").upper()
+            font = QFont()
+            font.setBold(True)
+            font.setPixelSize(32)
+            painter.setFont(font)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(
+                pix.rect(), Qt.AlignmentFlag.AlignCenter, initial
+            )
+        finally:
+            painter.end()
+        return QIcon(pix)
+
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(self._tray_icon(), self)
+        tray.setToolTip("Artificial Nirvana")
+
+        menu = QMenu(self)
+        show_action = QAction("Mostrar ventana", self)
+        show_action.triggered.connect(self._show_window)
+        listen_action = QAction("Escuchar ahora", self)
+        listen_action.triggered.connect(self._listen_now)
+        wake_action = QAction("Conversación automática", self)
+        wake_action.setCheckable(True)
+        wake_action.setChecked(self.assistant.config.wake.enabled)
+        wake_action.toggled.connect(self._set_wake_enabled)
+        quit_action = QAction("Salir", self)
+        quit_action.triggered.connect(self._quit_app)
+
+        menu.addAction(show_action)
+        menu.addAction(listen_action)
+        menu.addSeparator()
+        menu.addAction(wake_action)
+        menu.addSeparator()
+        menu.addAction(quit_action)
+
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        tray.show()
+        self._tray = tray
+        self._wake_action = wake_action
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self._show_window()
+
+    @property
+    def tray_available(self) -> bool:
+        return self._tray is not None
+
+    def _show_window(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _listen_now(self) -> None:
+        if not self.assistant.has_stt:
+            self._set_status("Reconocimiento de voz no disponible.")
+            return
+        self._toggle_mic()
+
+    def _quit_app(self) -> None:
+        self._really_quit = True
+        self.close()
+
+    def _set_wake_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        try:
+            config = self.assistant.config
+            if config.wake.enabled != enabled:
+                config.wake.enabled = enabled
+                self.assistant.apply_config(config)
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Conversación automática",
+                f"No se pudo guardar el ajuste:\n{exc}",
+            )
+            if self._wake_action is not None:
+                self._wake_action.blockSignals(True)
+                self._wake_action.setChecked(not enabled)
+                self._wake_action.blockSignals(False)
+            return
+
+        self._sync_wake(force=True)
+        if enabled and not self.assistant.supports_wake_word:
+            QMessageBox.information(
+                self,
+                "Conversación automática",
+                "El reconocimiento por nombre necesita el modelo Vosk. "
+                "Revisa la instalación del STT local.",
+            )
+        self._set_status(
+            "Conversación automática activada."
+            if enabled
+            else "Conversación automática desactivada."
+        )
+        QTimer.singleShot(2500, self._clear_status)
+
+    def _sync_wake(self, force: bool = False) -> None:
+        """Arranca o pausa la escucha según el estado de la app."""
+        if self._closing:
+            return
+        config = self.assistant.config
+        should_listen = (
+            config.wake.enabled
+            and self.assistant.supports_wake_word
+            and not self._settings_open
+            and not self._busy
+            and not self._listening
+            and not self.assistant.is_speaking
+        )
+
+        if should_listen:
+            if self._wake_running and not self.assistant.is_wake_running:
+                self._wake_dead_ticks += 1
+                if self._wake_dead_ticks >= 2:
+                    self._wake_running = False
+                    self._wake_failed = True
+                    self._set_status(
+                        "No se pudo mantener la escucha automática. "
+                        "Revisa el micrófono y vuelve a activarla."
+                    )
+                return
+            self._wake_dead_ticks = 0
+            if self._wake_failed and not force:
+                return
+            if force:
+                self._wake_failed = False
+            words = tuple(self.assistant.wake_words())
+            if (
+                self._wake_running
+                and words == self._wake_word_key
+                and not force
+            ):
+                return
+            if self._wake_running or force:
+                self.assistant.stop_wake_listener()
+                self._wake_running = False
+            self._wake_word_key = words
+            self._wake_running = self.assistant.start_wake_listener(
+                self.wake_detected.emit
+            )
+            if self._tray is not None:
+                if self._wake_running:
+                    self._tray.setToolTip(
+                        "Artificial Nirvana — di "
+                        f"«{config.profile.name}» para escuchar"
+                    )
+                else:
+                    self._tray.setToolTip("Artificial Nirvana")
+        elif self._wake_running:
+            self.assistant.stop_wake_listener()
+            self._wake_running = False
+            self._wake_word_key = ()
+            if self._tray is not None:
+                self._tray.setToolTip("Artificial Nirvana")
+        else:
+            self._wake_dead_ticks = 0
+
+    def _on_wake_detected(self) -> None:
+        if self._closing:
+            return
+        # El hilo de activación terminó su trabajo: se espera su cierre
+        # antes de abrir el micrófono para no chocar con el dispositivo.
+        self._wake_running = False
+        self._wake_word_key = ()
+        try:
+            self.assistant.stop_wake_listener()
+        except Exception:
+            pass
+        if self._busy or self._listening:
+            return
+        # En segundo plano no se abre la ventana: se escucha y se responde
+        # por voz sin interrumpir lo que el usuario esté haciendo.
+        if self._tray is not None and not self.isVisible():
+            self._tray.setToolTip("Artificial Nirvana — te escucho…")
+            self._set_status("🎤 Te escucho…")
+        self._toggle_mic()
+
+    def _clear_status(self) -> None:
+        if not self._closing:
+            self._set_status("")
+
     # --- envío ---------------------------------------------------------
 
     def _send(self) -> None:
@@ -311,6 +602,15 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _stop_wake_now(self) -> None:
+        if self._wake_running:
+            try:
+                self.assistant.stop_wake_listener()
+            except Exception:
+                pass
+        self._wake_running = False
+        self._wake_word_key = ()
+
     def _start_turn(self, text: str, *, speak: bool) -> None:
         if self._busy:
             return
@@ -322,6 +622,7 @@ class MainWindow(QMainWindow):
         self._busy = True
         self._stream_text = ""
         self._cancel_event = threading.Event()
+        self._stop_wake_now()
         self._refresh_controls()
         self._set_status("Pensando…")
 
@@ -405,6 +706,7 @@ class MainWindow(QMainWindow):
 
         self._refresh_controls()
         self._set_status("")
+        self._sync_wake()
         if not self._closing:
             self._input.setFocus()
 
@@ -416,6 +718,7 @@ class MainWindow(QMainWindow):
         if self._busy:
             # Barge-in: corta la respuesta y el audio en curso.
             self._request_cancel()
+        self._stop_wake_now()
         self._listening = True
         self._set_recording(True)
         self._refresh_controls()
@@ -448,6 +751,7 @@ class MainWindow(QMainWindow):
         self._set_recording(False)
         self._refresh_controls()
         self._set_status("")
+        self._sync_wake()
         text = (text or "").strip()
         if not text:
             self._chat.add_message(
@@ -471,6 +775,7 @@ class MainWindow(QMainWindow):
         self._set_recording(False)
         self._refresh_controls()
         self._set_status("")
+        self._sync_wake()
         self._chat.add_message(
             "assistant", "Sistema", f"[Reconocimiento de voz] {message}"
         )
@@ -494,29 +799,43 @@ class MainWindow(QMainWindow):
         if self._busy or self._listening:
             self._set_status("Espera a que termine el turno actual…")
             return
-        dialog = SettingsDialog(
-            self.assistant.config, self.assistant.catalog, self
-        )
-        dialog.preview_requested.connect(self._preview_voice)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
+        # La escucha automática se pausa mientras el diálogo está abierto:
+        # la vista previa de voz podría activarla y abrir el micrófono.
+        self._settings_open = True
+        self._stop_wake_now()
         try:
-            self.assistant.apply_config(dialog.result_config())
-        except Exception as exc:
-            QMessageBox.critical(
-                self,
-                "Ajustes",
-                f"No se pudo guardar la configuración:\n{exc}",
+            dialog = SettingsDialog(
+                self.assistant.config, self.assistant.catalog, self
             )
-            return
+            dialog.preview_requested.connect(self._preview_voice)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            try:
+                self.assistant.apply_config(dialog.result_config())
+            except Exception as exc:
+                QMessageBox.critical(
+                    self,
+                    "Ajustes",
+                    f"No se pudo guardar la configuración:\n{exc}",
+                )
+                return
 
-        config = self.assistant.config
-        self._theme = config.ui.theme
-        self._apply_theme()
-        self._update_header()
-        self._set_status("Ajustes guardados.")
-        QTimer.singleShot(2200, lambda: self._set_status(""))
-        self.assistant.preload()
+            config = self.assistant.config
+            self._theme = config.ui.theme
+            self._apply_theme()
+            self._update_header()
+            if self._tray is not None:
+                self._tray.setIcon(self._tray_icon())
+            if self._wake_action is not None:
+                self._wake_action.blockSignals(True)
+                self._wake_action.setChecked(config.wake.enabled)
+                self._wake_action.blockSignals(False)
+            self._set_status("Ajustes guardados.")
+            QTimer.singleShot(2200, lambda: self._set_status(""))
+            self.assistant.preload()
+        finally:
+            self._settings_open = False
+            self._sync_wake(force=True)
 
     def _preview_voice(self, voice_id: str) -> None:
         voice = self.assistant.catalog.get(voice_id)
@@ -550,7 +869,29 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event) -> None:
+        if (
+            not self._really_quit
+            and self._tray is not None
+            and self._tray.isVisible()
+            and self.assistant.config.wake.enabled
+        ):
+            event.ignore()
+            self.hide()
+            self._tray.showMessage(
+                "Artificial Nirvana",
+                "Sigo escuchando en segundo plano. Usa el icono de la "
+                "bandeja para volver o salir.",
+                QSystemTrayIcon.MessageIcon.Information,
+                4000,
+            )
+            return
+
         self._closing = True
+        self._wake_timer.stop()
+        try:
+            self.assistant.stop_wake_listener()
+        except Exception:
+            pass
         try:
             self.assistant.stop_listening()
         except Exception:
@@ -567,7 +908,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def run(assistant: Assistant) -> int:
+def run(assistant: Assistant, *, background: bool = False) -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Artificial Nirvana")
     app.setOrganizationName("Artificial Nirvana")
@@ -576,5 +917,8 @@ def run(assistant: Assistant) -> int:
     app.setFont(QFont(family, 10))
 
     window = MainWindow(assistant)
-    window.show()
+    # ``--background`` arranca solo en la bandeja. Si no hay bandeja en el
+    # escritorio, se muestra la ventana para que la app sea utilizable.
+    if not background or not window.tray_available:
+        window.show()
     return app.exec()

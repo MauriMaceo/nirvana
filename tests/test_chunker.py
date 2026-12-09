@@ -38,6 +38,16 @@ def test_chunker_close_flushes_remaining_text():
     assert chunker.close() == ["Texto sin punto"]
 
 
+def test_chunker_emits_short_question_early():
+    chunker = SentenceChunker()
+    assert chunker.feed("¿Sí? ") == ["¿Sí?"]
+
+
+def test_chunker_no_corta_abreviaturas_cortas():
+    chunker = SentenceChunker()
+    assert chunker.feed("Sr. ") == []
+
+
 def test_clean_for_speech():
     texto = "**Hola** $$x^2$$ suma 2+2 y `código`"
     limpio = clean_for_speech(texto)

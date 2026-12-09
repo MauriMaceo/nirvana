@@ -10,6 +10,7 @@ from artificial_nirvana.core.models import (
     AssistantProfile,
     LLMSettings,
     TTSSettings,
+    WakeSettings,
 )
 
 
@@ -20,6 +21,7 @@ def test_config_roundtrip_dict():
         ),
         llm=LLMSettings(model="modelo-x", api_key="secreta"),
         tts=TTSSettings(enabled=False, length_scale=1.0),
+        wake=WakeSettings(enabled=True, phrases="oye aria, hey aria"),
     )
     recovered = AppConfig.from_dict(config.to_dict())
     assert recovered.profile.name == "Aria"
@@ -29,6 +31,8 @@ def test_config_roundtrip_dict():
     assert recovered.llm.api_key == "secreta"
     assert recovered.tts.enabled is False
     assert recovered.tts.length_scale == 1.0
+    assert recovered.wake.enabled is True
+    assert recovered.wake.phrases == "oye aria, hey aria"
 
 
 def test_config_normalizes_invalid_values():
@@ -52,6 +56,7 @@ def test_toml_store_roundtrip_and_permissions(tmp_path: Path):
     config = AppConfig(
         profile=AssistantProfile(name="Nirvana", gender="female"),
         llm=LLMSettings(model="modelo-prueba", api_key="clave"),
+        wake=WakeSettings(enabled=True, phrases="oye nirvana"),
     )
     store.save(config)
     assert path.exists()
@@ -61,6 +66,8 @@ def test_toml_store_roundtrip_and_permissions(tmp_path: Path):
     assert loaded.profile.name == "Nirvana"
     assert loaded.llm.model == "modelo-prueba"
     assert loaded.llm.api_key == "clave"
+    assert loaded.wake.enabled is True
+    assert loaded.wake.phrases == "oye nirvana"
 
 
 def test_missing_store_returns_defaults(tmp_path: Path):

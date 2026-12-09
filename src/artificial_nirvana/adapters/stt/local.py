@@ -44,10 +44,13 @@ def _env(*names: str, default: str = "") -> str:
 SAMPLE_RATE = 16000
 CHUNK_SIZE = 2000  # 0.125 s
 SILENCIO_MAX_SEG = float(
-    _env("NIRVANA_STT_SILENCIO", "MADISON_STT_SILENCIO", default="0.5")
+    _env("NIRVANA_STT_SILENCIO", "MADISON_STT_SILENCIO", default="0.4")
+)
+SILENCIO_PAUSA_SEG = float(
+    _env("NIRVANA_STT_PAUSA", "MADISON_STT_PAUSA", default="1.2")
 )
 SILENCIO_INICIAL_SEG = float(
-    _env("NIRVANA_STT_SILENCIO_INICIAL", "MADISON_STT_SILENCIO_INICIAL", default="3.0")
+    _env("NIRVANA_STT_SILENCIO_INICIAL", "MADISON_STT_SILENCIO_INICIAL", default="4.0")
 )
 TIEMPO_MAX_SEG = float(
     _env("NIRVANA_STT_TIEMPO_MAX", "MADISON_STT_TIEMPO_MAX", default="10.0")
@@ -61,11 +64,32 @@ FACTOR_UMBRAL = 2.5
 CORTE_CORTO_SEG = float(
     _env("NIRVANA_STT_CORTO", "MADISON_STT_CORTO", default="1.2")
 )
+VOSK_MAX_SEG = float(
+    _env("NIRVANA_STT_VOSK_MAX", "MADISON_STT_VOSK_MAX", default="2.0")
+)
 PAD_SEG = float(_env("NIRVANA_STT_PAD", "MADISON_STT_PAD", default="0.30"))
 BACKEND_DEFAULT = _env(
     "NIRVANA_STT_BACKEND", "MADISON_STT_BACKEND", default="hibrido"
 ).lower()
 DEBUG = _env("DEBUG_STT", default="0") == "1"
+
+# Si el usuario se queda a medias (conectores al final), se le da una pausa
+# más larga antes de cerrar el turno. Así puede pensar sin perder latencia
+# cuando la frase ya está completa.
+_PALABRAS_CONTINUACION = frozenset(
+    {
+        "y", "e", "o", "u", "pero", "porque", "que", "de", "del", "a", "al",
+        "en", "con", "sin", "para", "por", "como", "cómo", "cuando",
+        "cuándo", "donde", "dónde", "si", "aunque", "mientras", "sobre",
+        "entre", "hasta", "desde", "el", "la", "los", "las", "un", "una",
+        "unos", "unas", "mi", "tu", "su", "mis", "tus", "sus", "es", "son",
+        "está", "están", "este", "esta", "esto", "estos", "estas", "me",
+        "te", "se", "nos", "le", "les", "lo", "más", "muy", "tan",
+        "también", "tampoco", "ni", "sino", "entonces", "además", "quiero",
+        "quisiera", "puedes", "podrías", "ayúdame", "dime", "explica",
+        "explícame", "cuéntame", "necesito", "tengo", "hay",
+    }
+)
 
 _REPETIDO = re.compile(r"\b(\w+)(?:\s+\1\b){2,}", re.IGNORECASE)
 
@@ -93,6 +117,18 @@ def _log(*args) -> None:
         print("[stt]", *args)
 
 
+def _normalizar_texto(texto: str) -> str:
+    """Minúsculas y sin puntuación, para comparar palabras clave."""
+    limpio = re.sub(r"[^\wáéíóúüñ ]+", " ", (texto or "").lower())
+    return " ".join(limpio.split())
+
+
+def _frase_incompleta(texto: str) -> bool:
+    """True si la última palabra es un conector: probable pausa al pensar."""
+    palabras = _normalizar_texto(texto).split()
+    return bool(palabras) and palabras[-1] in _PALABRAS_CONTINUACION
+
+
 class LocalSTT:
     """Reconocimiento híbrido con carga perezosa y precarga en segundo plano."""
 
@@ -104,16 +140,20 @@ class LocalSTT:
         nemo_model: Path | None = None,
         backend: str | None = None,
         silence_seconds: float = SILENCIO_MAX_SEG,
+        pause_seconds: float = SILENCIO_PAUSA_SEG,
         initial_silence_seconds: float = SILENCIO_INICIAL_SEG,
         timeout_seconds: float = TIEMPO_MAX_SEG,
+        vosk_max_seconds: float = VOSK_MAX_SEG,
     ) -> None:
         default_vosk, default_nemo = stt_model_paths()
         self._vosk_dir = Path(vosk_model) if vosk_model else default_vosk
         self._nemo_dir = Path(nemo_model) if nemo_model else default_nemo
         self._backend = (backend or BACKEND_DEFAULT).strip().lower()
         self._silence = silence_seconds
+        self._pause_silence = pause_seconds
         self._initial_silence = initial_silence_seconds
         self._timeout = timeout_seconds
+        self._vosk_max = vosk_max_seconds
         self._assistant_name = assistant_name
         self._name_variants = self._build_name_variants(assistant_name)
 
@@ -128,6 +168,11 @@ class LocalSTT:
         self._stop_listening = threading.Event()
         self._active_listen_thread: threading.Thread | None = None
         self._listen_lock = threading.Lock()
+        self._wake_stop = threading.Event()
+        self._wake_lock = threading.Lock()
+        self._wake_thread: threading.Thread | None = None
+        self._wake_on = None
+        self._wake_targets: set[str] = set()
 
     # --- nombre --------------------------------------------------------
 
@@ -200,9 +245,154 @@ class LocalSTT:
     def stop_listening(self) -> None:
         self._stop_listening.set()
 
+    # --- conversación automática --------------------------------------
+
+    @property
+    def wake_supported(self) -> bool:
+        """La detección por nombre necesita el modelo Vosk cargado."""
+        return self.vosk is not None
+
+    @property
+    def wake_running(self) -> bool:
+        with self._wake_lock:
+            return (
+                self._wake_thread is not None
+                and self._wake_thread.is_alive()
+            )
+
+    def _build_wake_targets(self, words: list[str] | tuple[str, ...]) -> set[str]:
+        targets: set[str] = set()
+        nombre = _normalizar_texto(self._assistant_name)
+        for word in words:
+            norm = _normalizar_texto(word)
+            if not norm:
+                continue
+            targets.add(norm)
+            if norm == nombre:
+                targets |= self._name_variants
+        return targets
+
+    def start_wake_listener(self, on_wake, words) -> bool:
+        """Escucha en segundo plano hasta oír el nombre del asistente.
+
+        Usa Vosk sin gramática restringida: forzar la gramática hacía que
+        cualquier frase se transcribiera como la palabra clave. Solo se
+        aceptan segmentos cortos (1–3 palabras) para reducir falsos
+        positivos. Devuelve False si Vosk no está disponible.
+        """
+        if self._shutdown.is_set():
+            return False
+        try:
+            self._ensure_loaded()
+        except Exception as exc:
+            _log(f"Wake word no disponible: {type(exc).__name__}: {exc}")
+            return False
+        if self.vosk is None:
+            return False
+
+        with self._wake_lock:
+            if self._wake_thread is not None and self._wake_thread.is_alive():
+                return True
+            self._wake_stop.clear()
+            self._wake_on = on_wake
+            self._wake_targets = self._build_wake_targets(list(words or []))
+            if not self._wake_targets:
+                return False
+            self._wake_thread = threading.Thread(
+                target=self._wake_loop,
+                name="nirvana-wake",
+                daemon=True,
+            )
+            self._wake_thread.start()
+        _log("Escucha automática activada")
+        return True
+
+    def stop_wake_listener(self, wait: bool = True) -> None:
+        with self._wake_lock:
+            thread = self._wake_thread
+        self._wake_stop.set()
+        if (
+            wait
+            and thread is not None
+            and thread is not threading.current_thread()
+        ):
+            thread.join(timeout=3.0)
+        with self._wake_lock:
+            if self._wake_thread is thread and (
+                thread is None or not thread.is_alive()
+            ):
+                self._wake_thread = None
+
+    def _wake_match(self, texto: str) -> bool:
+        norm = _normalizar_texto(texto)
+        tokens = norm.split()
+        if not tokens or len(tokens) > 3:
+            return False
+        for i in range(len(tokens)):
+            for j in range(i + 1, min(i + 3, len(tokens)) + 1):
+                if " ".join(tokens[i:j]) in self._wake_targets:
+                    return True
+        return False
+
+    def _wake_loop(self) -> None:
+        try:
+            reconocedor = KaldiRecognizer(self.vosk, SAMPLE_RATE)
+        except Exception as exc:
+            _log(f"No se pudo crear el reconocedor de activación: {exc}")
+            return
+
+        chunks = self._capture_chunks(self._wake_stop)
+        try:
+            for raw in chunks:
+                if self._wake_stop.is_set():
+                    return
+                if not raw or len(raw) < CHUNK_SIZE * 2:
+                    continue
+                if reconocedor.AcceptWaveform(raw):
+                    texto = ""
+                    try:
+                        texto = json.loads(reconocedor.Result()).get("text", "")
+                    except Exception:
+                        texto = ""
+                    if self._wake_match(texto):
+                        self._trigger_wake()
+                        return
+                else:
+                    try:
+                        parcial = json.loads(
+                            reconocedor.PartialResult()
+                        ).get("partial", "")
+                    except Exception:
+                        parcial = ""
+                    if self._wake_match(parcial):
+                        self._trigger_wake()
+                        return
+        except Exception as exc:
+            _log(f"Falló la escucha automática: {type(exc).__name__}: {exc}")
+        finally:
+            try:
+                chunks.close()
+            except Exception:
+                pass
+            _log("Escucha automática detenida")
+
+    def _trigger_wake(self) -> None:
+        callback = self._wake_on
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception as exc:
+            _log(f"Error al activar por nombre: {type(exc).__name__}: {exc}")
+
     def shutdown(self) -> None:
         self._shutdown.set()
         self._stop_listening.set()
+        self._wake_stop.set()
+        with self._wake_lock:
+            wake_thread = self._wake_thread
+        if wake_thread is not None and wake_thread is not threading.current_thread():
+            wake_thread.join(timeout=3.0)
         with self._listen_lock:
             listen_thread = self._active_listen_thread
         if listen_thread is not None and listen_thread is not threading.current_thread():
@@ -245,8 +435,9 @@ class LocalSTT:
 
     # --- captura -------------------------------------------------------
 
-    def _capture_chunks(self):
+    def _capture_chunks(self, stop_event: threading.Event | None = None):
         """Genera bloques de audio int16 de ``CHUNK_SIZE`` muestras."""
+        stop = stop_event or self._stop_listening
         try:
             import sounddevice as sd
         except Exception:
@@ -272,7 +463,7 @@ class LocalSTT:
                 if device:
                     kwargs["device"] = device
                 with sd.RawInputStream(**kwargs):
-                    while not self._stop_listening.is_set():
+                    while not stop.is_set():
                         try:
                             yield audio_queue.get(timeout=0.1)
                         except queue.Empty:
@@ -281,9 +472,9 @@ class LocalSTT:
             except Exception as exc:
                 _log(f"sounddevice no disponible ({exc}); usando arecord.")
 
-        yield from self._capture_arecord()
+        yield from self._capture_arecord(stop)
 
-    def _capture_arecord(self):
+    def _capture_arecord(self, stop: threading.Event):
         if shutil.which("arecord") is None:
             raise RuntimeError(
                 "No hay captura de audio disponible. Instala PortAudio "
@@ -307,7 +498,7 @@ class LocalSTT:
         )
         try:
             assert proc.stdout is not None
-            while not self._stop_listening.is_set():
+            while not stop.is_set():
                 raw = proc.stdout.read(CHUNK_SIZE * 2)
                 if not raw:
                     break
@@ -401,7 +592,7 @@ class LocalSTT:
             if reconocedor is not None:
                 reconocedor.AcceptWaveform(raw)
                 ahora = time.time()
-                if on_partial is not None and ahora - t_parcial > 0.25:
+                if ahora - t_parcial > 0.2:
                     t_parcial = ahora
                     try:
                         parcial = json.loads(
@@ -411,10 +602,11 @@ class LocalSTT:
                         parcial = ""
                     if parcial and parcial != ultimo_parcial:
                         ultimo_parcial = parcial
-                        try:
-                            on_partial(parcial)
-                        except Exception:
-                            pass
+                        if on_partial is not None:
+                            try:
+                                on_partial(parcial)
+                            except Exception:
+                                pass
 
             if calibrando:
                 calibracion.append(rms)
@@ -441,11 +633,18 @@ class LocalSTT:
                     voz_seguida = 0
 
             if ha_hablado and (time.time() - ultimo_voz > silencio):
-                _log(
-                    f"Parada temprana: "
-                    f"{len(fragmentos) * CHUNK_SIZE / SAMPLE_RATE:.2f}s"
-                )
-                break
+                # Pausa para pensar: si la frase quedó a medias se espera
+                # algo más antes de cerrar el turno; si está completa, se
+                # corta rápido para responder antes.
+                espera = silencio
+                if _frase_incompleta(ultimo_parcial):
+                    espera = max(silencio, self._pause_silence)
+                if time.time() - ultimo_voz > espera:
+                    _log(
+                        f"Parada temprana: "
+                        f"{len(fragmentos) * CHUNK_SIZE / SAMPLE_RATE:.2f}s"
+                    )
+                    break
             if not ha_hablado and (time.time() - inicio > self._initial_silence):
                 _log("Sin voz inicial; abortando.")
                 break
@@ -482,7 +681,10 @@ class LocalSTT:
 
     def _resolver(self, texto_vosk: str, voz: np.ndarray, duracion: float) -> str:
         corto = duracion < CORTE_CORTO_SEG
-        usar_vosk = corto and len(texto_vosk.split()) <= 2
+        # Para turnos cortos/medios se confía en Vosk y se evita el coste de
+        # NeMo (cientos de ms). NeMo se reserva para frases largas o cuando
+        # Vosk no devolvió texto.
+        usar_vosk = bool(texto_vosk) and duracion < self._vosk_max
         texto = texto_vosk
 
         if self.sherpa is not None and (not usar_vosk or not texto_vosk):

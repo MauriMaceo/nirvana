@@ -32,7 +32,7 @@ nirvana = "artificial_nirvana.bootstrap:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-artificial_nirvana = ["data/*.toml"]
+artificial_nirvana = ["data/*.toml", "data/icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -57,7 +57,7 @@ class SentenceChunker:
         self,
         min_sentence: int = 18,
         max_sentence: int = 220,
-        min_comma: int = 40,
+        min_comma: int = 32,
         max_comma: int = 180,
     ) -> None:
         self._min_sentence = min_sentence
@@ -126,13 +126,17 @@ class SentenceChunker:
             match = _RE_SENTENCE.search(self._buf, pos)
             if match is None:
                 break
-            if match.end() >= self._min_sentence:
+            # Las interrogaciones y exclamaciones no se confunden con
+            # abreviaturas: se pueden hablar en cuanto aparecen.
+            signo = self._buf[match.start()]
+            corto_ok = signo in "?!…" and match.end() >= 2
+            if match.end() >= self._min_sentence or corto_ok:
                 return match.end()
             pos = match.end()
 
         # Cláusula larga sin punto: cortar en la última coma para empezar
         # a hablar antes.
-        if len(self._buf) >= 90:
+        if len(self._buf) >= 78:
             ultimo = None
             for match in _RE_COMMA.finditer(self._buf, 0, self._max_comma):
                 if match.end() >= self._min_comma:
