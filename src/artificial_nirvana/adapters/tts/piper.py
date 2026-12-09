@@ -7,6 +7,7 @@ chunks. Soporta barge-in: ``stop()`` aborta el stream de audio en curso.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import shutil
 import subprocess
@@ -15,8 +16,43 @@ import tempfile
 import threading
 from pathlib import Path
 
+import numpy as np
+
 from ...core.chunker import SentenceChunker, clean_for_speech
 from ...core.models import TTSSettings, Voice
+
+# Pausa controlada entre frases. Piper suele dejar bastante silencio al
+# final de cada síntesis; recortarlo y añadir un hueco corto evita el
+# efecto de "frases separadas" y suena más natural.
+TTS_GAP_SEG = float(os.getenv("NIRVANA_TTS_GAP", "0.08").strip() or "0.08")
+TTS_TRIM_REL = 0.02
+TTS_TRIM_MIN = 0.002
+TTS_TRIM_PAD_SEG = 0.025
+TTS_WRITE_BLOCK_SEG = 0.04
+
+
+def _trim_silence(
+    samples: np.ndarray,
+    sample_rate: int,
+    *,
+    rel: float = TTS_TRIM_REL,
+    pad: float = TTS_TRIM_PAD_SEG,
+) -> np.ndarray:
+    """Quita el silencio de los extremos de una frase sintetizada."""
+    audio = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if audio.size == 0:
+        return np.zeros(0, dtype=np.float32)
+    pico = float(np.max(np.abs(audio)))
+    if pico < 1e-4:
+        return np.zeros(0, dtype=np.float32)
+    umbral = max(pico * rel, TTS_TRIM_MIN)
+    indices = np.flatnonzero(np.abs(audio) > umbral)
+    if indices.size == 0:
+        return np.zeros(0, dtype=np.float32)
+    pad_n = int(sample_rate * pad)
+    inicio = max(0, int(indices[0]) - pad_n)
+    fin = min(audio.size, int(indices[-1]) + pad_n + 1)
+    return audio[inicio:fin].copy()
 
 
 class PiperTTS:
@@ -127,42 +163,90 @@ class PiperTTS:
             noise_w_scale=self.settings.noise_w_scale,
         )
 
-    def _stream_audio(self, texto: str) -> bool:
-        try:
-            import sounddevice as sd
+    def _synth_samples(self, texto: str) -> tuple[np.ndarray, int] | None:
+        """Sintetiza una frase y devuelve muestras float32 sin silencios.
 
+        Se acumulan todos los ``AudioChunk`` que Piper emite para la frase
+        (una frase puede producir varios) y se recortan los extremos.
+        """
+        try:
             voice = self._load_voice()
             generador = voice.synthesize(
                 texto, syn_config=self._synth_config()
             )
             primero = next(generador, None)
             if primero is None:
-                return False
+                return None
+            sample_rate = int(primero.sample_rate)
+            partes = [
+                np.asarray(
+                    primero.audio_float_array, dtype=np.float32
+                ).reshape(-1)
+            ]
+            for chunk in generador:
+                if self._stop_event.is_set():
+                    return None
+                partes.append(
+                    np.asarray(
+                        chunk.audio_float_array, dtype=np.float32
+                    ).reshape(-1)
+                )
+            muestras = (
+                np.concatenate(partes) if len(partes) > 1 else partes[0]
+            )
+            muestras = _trim_silence(muestras, sample_rate)
+            if muestras.size == 0:
+                return None
+            return muestras, sample_rate
         except Exception:
-            return False
+            return None
 
+    def _bind_output_stream(self, stream) -> None:
+        with self._output_lock:
+            self._output_stream = stream
+
+    def _unbind_output_stream(self, stream) -> None:
+        with self._output_lock:
+            if self._output_stream is stream:
+                self._output_stream = None
+
+    def _write_samples(self, stream, muestras: np.ndarray, sample_rate: int) -> bool:
+        bloque = max(1, int(sample_rate * TTS_WRITE_BLOCK_SEG))
+        data = np.clip(
+            np.asarray(muestras, dtype=np.float32) * 32767.0, -32768, 32767
+        ).astype(np.int16)
+        for i in range(0, len(data), bloque):
+            if self._stop_event.is_set():
+                try:
+                    stream.abort()
+                except Exception:
+                    pass
+                return False
+            try:
+                stream.write(data[i : i + bloque].tobytes())
+            except Exception:
+                return False
+        return True
+
+    def _stream_audio(self, texto: str) -> bool:
+        resultado = self._synth_samples(texto)
+        if resultado is None:
+            return False
+        muestras, sample_rate = resultado
         try:
+            import sounddevice as sd
+
             with sd.RawOutputStream(
-                samplerate=primero.sample_rate,
-                channels=primero.sample_channels,
+                samplerate=sample_rate,
+                channels=1,
                 dtype="int16",
             ) as stream:
-                with self._output_lock:
-                    self._output_stream = stream
+                self._bind_output_stream(stream)
                 try:
-                    stream.write(primero.audio_int16_bytes)
-                    for chunk in generador:
-                        if self._stop_event.is_set():
-                            try:
-                                stream.abort()
-                            except Exception:
-                                pass
-                            return False
-                        stream.write(chunk.audio_int16_bytes)
+                    if not self._write_samples(stream, muestras, sample_rate):
+                        return False
                 finally:
-                    with self._output_lock:
-                        if self._output_stream is stream:
-                            self._output_stream = None
+                    self._unbind_output_stream(stream)
             return not self._stop_event.is_set()
         except Exception:
             return False
@@ -342,19 +426,34 @@ class PiperTTS:
 
 
 class _PiperSpeechSink:
-    """Convierte tokens del LLM en frases habladas, en orden."""
+    """Convierte tokens del LLM en frases habladas, en orden.
+
+    Usa dos hilos: uno sintetiza la siguiente frase mientras otro reproduce
+    la actual. Así el audio entre frases no espera a que Piper termine de
+    generar la siguiente, y la pausa se controla con ``TTS_GAP_SEG``.
+    """
 
     def __init__(self, tts: PiperTTS, generation: int) -> None:
         self._tts = tts
         self._generation = generation
         self._chunker = SentenceChunker()
-        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._text_queue: queue.Queue[str | None] = queue.Queue()
+        self._audio_queue: queue.Queue[
+            tuple[str, tuple[np.ndarray, int] | None] | None
+        ] = queue.Queue()
         self._lock = threading.Lock()
         self._closed = False
         self._cancelled = False
-        self._worker = threading.Thread(target=self._work, daemon=True)
+        self._first_audio = True
+        self._synth_worker = threading.Thread(
+            target=self._synth_work, daemon=True
+        )
+        self._play_worker = threading.Thread(
+            target=self._play_work, daemon=True
+        )
         self._tts._register_sink(self)
-        self._worker.start()
+        self._synth_worker.start()
+        self._play_worker.start()
 
     def feed(self, text: str) -> None:
         with self._lock:
@@ -362,7 +461,7 @@ class _PiperSpeechSink:
                 return
             frases = self._chunker.feed(text)
         for frase in frases:
-            self._queue.put(frase)
+            self._text_queue.put(frase)
 
     def close(self) -> None:
         with self._lock:
@@ -371,8 +470,8 @@ class _PiperSpeechSink:
             self._closed = True
             resto = self._chunker.close()
         for frase in resto:
-            self._queue.put(frase)
-        self._queue.put(None)
+            self._text_queue.put(frase)
+        self._text_queue.put(None)
 
     def cancel(self) -> None:
         with self._lock:
@@ -380,28 +479,125 @@ class _PiperSpeechSink:
                 return
             self._cancelled = True
             self._closed = True
-        while True:
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                break
-        self._queue.put(None)
+        for cola in (self._text_queue, self._audio_queue):
+            while True:
+                try:
+                    cola.get_nowait()
+                except queue.Empty:
+                    break
+        self._text_queue.put(None)
+        self._audio_queue.put(None)
         self._tts.stop()
 
-    def _work(self) -> None:
+    def _synth_work(self) -> None:
+        while True:
+            frase = self._text_queue.get()
+            if frase is None:
+                self._audio_queue.put(None)
+                return
+            if self._cancelled or self._generation != self._tts.generation:
+                continue
+            resultado: tuple[np.ndarray, int] | None = None
+            try:
+                resultado = self._tts._synth_samples(frase)
+            except Exception:
+                resultado = None
+            if self._cancelled:
+                return
+            self._audio_queue.put((frase, resultado))
+
+    def _play_work(self) -> None:
+        stream = None
         try:
             while True:
-                frase = self._queue.get()
-                if frase is None:
+                item = self._audio_queue.get()
+                if item is None:
                     return
+                frase, resultado = item
                 if self._cancelled or self._generation != self._tts.generation:
+                    return
+                if resultado is None:
+                    # Sin Piper/sounddevice: usar el camino clásico de una
+                    # frase (incluye los motores alternativos). Si ya hay un
+                    # stream abierto, se omite la frase para no abrir otro
+                    # stream en paralelo.
+                    if stream is None:
+                        try:
+                            self._tts._speak_impl(frase, self._generation)
+                        except Exception:
+                            pass
                     continue
+
+                muestras, sample_rate = resultado
+                if stream is None:
+                    stream = self._open_stream(sample_rate)
+                    if stream is None:
+                        try:
+                            self._tts._speak_impl(frase, self._generation)
+                        except Exception:
+                            pass
+                        continue
+                    self._tts._bind_output_stream(stream)
+
+                if not self._first_audio:
+                    hueco = np.zeros(
+                        int(sample_rate * TTS_GAP_SEG), dtype=np.float32
+                    )
+                    if not self._write_samples(stream, hueco, sample_rate):
+                        return
+                self._first_audio = False
+                if not self._write_samples(stream, muestras, sample_rate):
+                    return
+        finally:
+            if stream is not None:
+                self._tts._unbind_output_stream(stream)
                 try:
-                    self._tts._speak_impl(frase, self._generation)
+                    stream.stop()
                 except Exception:
                     pass
-        finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
             self._tts._unregister_sink(self)
+
+    def _open_stream(self, sample_rate: int):
+        try:
+            import sounddevice as sd
+
+            stream = sd.RawOutputStream(
+                samplerate=sample_rate,
+                channels=1,
+                dtype="int16",
+            )
+            stream.start()
+            return stream
+        except Exception:
+            return None
+
+    def _write_samples(
+        self, stream, muestras: np.ndarray, sample_rate: int
+    ) -> bool:
+        bloque = max(1, int(sample_rate * TTS_WRITE_BLOCK_SEG))
+        data = np.clip(
+            np.asarray(muestras, dtype=np.float32) * 32767.0, -32768, 32767
+        ).astype(np.int16)
+        for i in range(0, len(data), bloque):
+            if (
+                self._cancelled
+                or self._generation != self._tts.generation
+                or self._tts._stop_event.is_set()
+            ):
+                try:
+                    stream.abort()
+                except Exception:
+                    pass
+                return False
+            try:
+                stream.write(data[i : i + bloque].tobytes())
+            except Exception:
+                return False
+        return True
 
 
 # --- compatibilidad con pruebas/uso aislado ---------------------------

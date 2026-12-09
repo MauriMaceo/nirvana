@@ -189,13 +189,14 @@ un gestor de secretos.
 | `NIRVANA_MAX_TOKENS` | Tokens por llamada |
 | `NIRVANA_MAX_CONT` | Continuaciones máximas |
 | `NIRVANA_STT_BACKEND` | `hibrido`, `vosk`, `es`, `parakeet` |
-| `NIRVANA_STT_SILENCIO` | Silencio de fin de turno (0.4 s) |
-| `NIRVANA_STT_PAUSA` | Espera extra si la frase queda a medias (1.2 s) |
+| `NIRVANA_STT_SILENCIO` | Silencio de fin de turno (0.8 s) |
+| `NIRVANA_STT_PAUSA` | Espera extra si la frase queda a medias (1.5 s) |
 | `NIRVANA_STT_SILENCIO_INICIAL` | Tiempo para empezar a hablar (4 s) |
 | `NIRVANA_STT_VOSK_MAX` | Duración máxima que se resuelve con Vosk sin NeMo (2 s) |
 | `NIRVANA_STT_MODEL` | Modelo NeMo/sherpa |
 | `NIRVANA_VOSK_MODEL` | Modelo Vosk |
 | `NIRVANA_INPUT_DEVICE` | Índice/nombre del micrófono para `sounddevice` |
+| `NIRVANA_TTS_GAP` | Pausa entre frases sintetizadas (0.08 s) |
 | `NIRVANA_VOICES_DIR` | Directorio de voces Piper |
 | `NIRVANA_VOICES_CATALOG` | Catálogo de voces TOML |
 | `NIRVANA_CONFIG` | Ruta alternativa de `config.toml` |
@@ -385,16 +386,22 @@ multiplataforma es el icono de bandeja.
 
 ### Latencia y pausas al hablar
 
-El turno se cierra en cuanto pasan **0,4 s** de silencio, para responder
-antes. Pero si el reconocimiento termina en un conector (“y”, “pero”, “que”,
-“para”…), se entiende que el usuario está pensando y se le concede una
-**pausa extra de hasta 1,2 s** antes de cerrar el turno. Así las frases
-completas se responden rápido y las pausas naturales no cortan la idea.
+El turno se cierra tras **0,8 s** de silencio. Si la frase termina en un
+conector o muletilla (“y”, “pero”, “que”, “este”…), no hay texto todavía o
+el reconocedor sigue cambiando, se concede una **pausa extra de hasta 1,5 s**
+antes de cerrar el turno. Además, Vosk puede cerrar un segmento a mitad de
+frase en una pausa natural: se acumulan todos los segmentos para no perder
+lo ya reconocido, y el recorte conserva las pausas internas en vez de cortar
+en la primera. Si la transcripción de Vosk parece pobre para la duración del
+audio, se usa NeMo para evitar entender mal.
 
 Tras decir el nombre hay **4 s** para empezar a hablar. Además, los turnos
 de hasta 2 s se resuelven solo con Vosk y se evita el coste de NeMo; este
 último queda para frases largas. El TTS empieza a hablar con la primera
 frase o cláusula, sin esperar a que el modelo termine toda la respuesta.
+Para que el habla suene más natural, sintetiza la siguiente frase mientras
+reproduce la actual, recorta el silencio de los extremos y deja una pausa
+controlada de unos **80 ms** entre frases.
 
 ### Profundidad de las respuestas
 

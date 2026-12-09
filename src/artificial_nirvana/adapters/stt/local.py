@@ -44,10 +44,10 @@ def _env(*names: str, default: str = "") -> str:
 SAMPLE_RATE = 16000
 CHUNK_SIZE = 2000  # 0.125 s
 SILENCIO_MAX_SEG = float(
-    _env("NIRVANA_STT_SILENCIO", default="0.4")
+    _env("NIRVANA_STT_SILENCIO", default="0.8")
 )
 SILENCIO_PAUSA_SEG = float(
-    _env("NIRVANA_STT_PAUSA", default="1.2")
+    _env("NIRVANA_STT_PAUSA", default="1.5")
 )
 SILENCIO_INICIAL_SEG = float(
     _env("NIRVANA_STT_SILENCIO_INICIAL", default="4.0")
@@ -73,9 +73,9 @@ BACKEND_DEFAULT = _env(
 ).lower()
 DEBUG = _env("DEBUG_STT", default="0") == "1"
 
-# Si el usuario se queda a medias (conectores al final), se le da una pausa
-# más larga antes de cerrar el turno. Así puede pensar sin perder latencia
-# cuando la frase ya está completa.
+# Si el usuario se queda a medias (conectores, muletillas o texto aún
+# escaso), se le da una pausa más larga antes de cerrar el turno. Así puede
+# pensar sin perder latencia cuando la frase ya está completa.
 _PALABRAS_CONTINUACION = frozenset(
     {
         "y", "e", "o", "u", "pero", "porque", "que", "de", "del", "a", "al",
@@ -87,7 +87,8 @@ _PALABRAS_CONTINUACION = frozenset(
         "te", "se", "nos", "le", "les", "lo", "más", "muy", "tan",
         "también", "tampoco", "ni", "sino", "entonces", "además", "quiero",
         "quisiera", "puedes", "podrías", "ayúdame", "dime", "explica",
-        "explícame", "cuéntame", "necesito", "tengo", "hay",
+        "explícame", "cuéntame", "necesito", "tengo", "hay", "eh", "em",
+        "mmm", "este", "bueno", "pues", "digamos", "verdad", "o sea",
     }
 )
 
@@ -127,6 +128,69 @@ def _frase_incompleta(texto: str) -> bool:
     """True si la última palabra es un conector: probable pausa al pensar."""
     palabras = _normalizar_texto(texto).split()
     return bool(palabras) and palabras[-1] in _PALABRAS_CONTINUACION
+
+
+def _unir_texto(segmentos: list[str], parcial: str = "") -> str:
+    """Une los segmentos ya finalizados de Vosk con el parcial actual."""
+    partes = [s.strip() for s in segmentos if s and s.strip()]
+    if parcial and parcial.strip():
+        partes.append(parcial.strip())
+    return " ".join(partes).strip()
+
+
+def _espera_turno(
+    texto: str,
+    *,
+    habla_seg: float,
+    silencio_base: float,
+    silencio_pausa: float,
+    desde_ultimo_cambio: float | None,
+) -> float:
+    """Silencio que hay que exigir antes de cerrar el turno.
+
+    La idea es no cortar una idea a medias: si el texto termina en un
+    conector, es muy corto para el audio capturado, aún no hay texto o el
+    reconocedor sigue cambiando, se concede la pausa larga. Si la frase
+    parece completa, se responde con la pausa base para no perder fluidez.
+    """
+    espera = silencio_base
+    palabras = _normalizar_texto(texto).split()
+
+    if _frase_incompleta(texto):
+        espera = max(espera, silencio_pausa)
+
+    # El usuario habló pero el reconocedor aún no devolvió nada, o devolvió
+    # una sola palabra tras más de un segundo: probablemente sigue hablando.
+    if not palabras:
+        espera = max(espera, silencio_pausa)
+    elif habla_seg >= 1.0 and len(palabras) <= 1:
+        espera = max(espera, silencio_pausa)
+
+    # El parcial cambió hace muy poco: el reconocedor va por detrás del
+    # audio y conviene darle margen.
+    if texto and desde_ultimo_cambio is not None and desde_ultimo_cambio < 0.45:
+        espera = max(espera, min(silencio_pausa, silencio_base + 0.5))
+
+    return espera
+
+
+def _texto_sospechoso(texto: str, duracion: float) -> bool:
+    """True si el texto de Vosk parece demasiado pobre para el audio.
+
+    En ese caso conviene pagar el coste de NeMo para no entender mal.
+    """
+    if "[unk]" in (texto or "").lower():
+        return True
+    palabras = _normalizar_texto(texto).split()
+    if not palabras:
+        return True
+    if duracion >= 1.0 and len(palabras) <= 1:
+        return True
+    if duracion >= 1.2 and len(palabras) <= 2:
+        return True
+    if duracion >= 1.6 and len(palabras) / duracion < 0.9:
+        return True
+    return False
 
 
 class LocalSTT:
@@ -563,18 +627,25 @@ class LocalSTT:
         calibracion: list[float] = []
         calibrando = True
         ha_hablado = False
-        ultimo_voz = time.time()
-        inicio = time.time()
+        inicio = time.monotonic()
+        ultimo_voz = inicio
+        habla_inicio: float | None = None
         umbral = UMBRAL_RMS_MIN
         bytes_por_chunk = CHUNK_SIZE * 2
         voz_seguida = 0
         ultimo_parcial = ""
+        ultimo_parcial_visible = ""
+        ultimo_cambio_parcial: float | None = None
         t_parcial = 0.0
+        # Vosk puede cerrar un segmento a mitad de frase (una pausa natural).
+        # Guardamos todos los segmentos para no perder lo ya reconocido.
+        segmentos_vosk: list[str] = []
 
         for raw in self._capture_chunks():
             if self._stop_listening.is_set():
                 break
-            if time.time() - inicio > tiempo_max:
+            ahora = time.monotonic()
+            if ahora - inicio > tiempo_max:
                 break
             if not raw or len(raw) < bytes_por_chunk:
                 break
@@ -586,9 +657,22 @@ class LocalSTT:
             fragmentos.append(chunk)
 
             if reconocedor is not None:
-                reconocedor.AcceptWaveform(raw)
-                ahora = time.time()
-                if ahora - t_parcial > 0.2:
+                try:
+                    terminado = bool(reconocedor.AcceptWaveform(raw))
+                except Exception:
+                    terminado = False
+                if terminado:
+                    try:
+                        segmento = json.loads(
+                            reconocedor.Result()
+                        ).get("text", "").strip()
+                    except Exception:
+                        segmento = ""
+                    if segmento:
+                        segmentos_vosk.append(segmento)
+                    ultimo_parcial = ""
+                    ultimo_cambio_parcial = ahora
+                elif ahora - t_parcial > 0.2:
                     t_parcial = ahora
                     try:
                         parcial = json.loads(
@@ -596,17 +680,22 @@ class LocalSTT:
                         ).get("partial", "").strip()
                     except Exception:
                         parcial = ""
-                    if parcial and parcial != ultimo_parcial:
+                    if parcial != ultimo_parcial:
                         ultimo_parcial = parcial
-                        if on_partial is not None:
-                            try:
-                                on_partial(parcial)
-                            except Exception:
-                                pass
+                        ultimo_cambio_parcial = ahora
+
+                texto_visible = _unir_texto(segmentos_vosk, ultimo_parcial)
+                if texto_visible and texto_visible != ultimo_parcial_visible:
+                    ultimo_parcial_visible = texto_visible
+                    if on_partial is not None:
+                        try:
+                            on_partial(texto_visible)
+                        except Exception:
+                            pass
 
             if calibrando:
                 calibracion.append(rms)
-                if time.time() - inicio >= DESCARTE_INICIAL_SEG:
+                if ahora - inicio >= DESCARTE_INICIAL_SEG:
                     ruido = float(np.percentile(calibracion, 10))
                     umbral = max(
                         UMBRAL_RMS_MIN,
@@ -622,26 +711,40 @@ class LocalSTT:
                 umbral_actual = UMBRAL_RMS_MIN if calibrando else umbral
                 if rms > umbral_actual:
                     voz_seguida += 1
-                    if voz_seguida >= 2:
+                    if voz_seguida >= 2 and not ha_hablado:
                         ha_hablado = True
-                    ultimo_voz = time.time()
+                        # Aproximación: la voz empezó dos bloques atrás.
+                        habla_inicio = ahora - 0.25
+                    ultimo_voz = ahora
                 else:
                     voz_seguida = 0
 
-            if ha_hablado and (time.time() - ultimo_voz > silencio):
-                # Pausa para pensar: si la frase quedó a medias se espera
-                # algo más antes de cerrar el turno; si está completa, se
-                # corta rápido para responder antes.
-                espera = silencio
-                if _frase_incompleta(ultimo_parcial):
-                    espera = max(silencio, self._pause_silence)
-                if time.time() - ultimo_voz > espera:
-                    _log(
-                        f"Parada temprana: "
-                        f"{len(fragmentos) * CHUNK_SIZE / SAMPLE_RATE:.2f}s"
+            if ha_hablado:
+                desde_voz = ahora - ultimo_voz
+                if desde_voz > silencio:
+                    texto_actual = _unir_texto(segmentos_vosk, ultimo_parcial)
+                    habla_seg = max(
+                        0.0, ultimo_voz - (habla_inicio or ultimo_voz)
                     )
-                    break
-            if not ha_hablado and (time.time() - inicio > self._initial_silence):
+                    espera = _espera_turno(
+                        texto_actual,
+                        habla_seg=habla_seg,
+                        silencio_base=silencio,
+                        silencio_pausa=max(silencio, self._pause_silence),
+                        desde_ultimo_cambio=(
+                            None
+                            if ultimo_cambio_parcial is None
+                            else ahora - ultimo_cambio_parcial
+                        ),
+                    )
+                    if desde_voz > espera:
+                        _log(
+                            f"Parada: {desde_voz:.2f}s de silencio "
+                            f"(espera {espera:.2f}s) | "
+                            f"{len(fragmentos) * CHUNK_SIZE / SAMPLE_RATE:.2f}s"
+                        )
+                        break
+            elif ahora - inicio > self._initial_silence:
                 _log("Sin voz inicial; abortando.")
                 break
 
@@ -649,14 +752,20 @@ class LocalSTT:
             _log("Escucha cancelada.")
             return ""
 
-        texto_vosk = ""
         if reconocedor is not None:
             try:
-                texto_vosk = json.loads(
+                final = json.loads(
                     reconocedor.FinalResult()
                 ).get("text", "").strip()
             except Exception:
-                texto_vosk = ""
+                final = ""
+            if final:
+                # Evitar duplicar el último segmento si Vosk repite el
+                # resultado final tras haberlo entregado con Result().
+                if not segmentos_vosk or final != segmentos_vosk[-1]:
+                    segmentos_vosk.append(final)
+
+        texto_vosk = _unir_texto(segmentos_vosk)
 
         if not ha_hablado or not fragmentos:
             _log("No se detectó voz.")
@@ -665,7 +774,10 @@ class LocalSTT:
         audio = np.concatenate(fragmentos).flatten().astype(np.float32)
         _log(f"Audio capturado: {len(audio) / SAMPLE_RATE:.2f}s")
         voz, duracion = _recortar_voz(audio, umbral, silencio)
-        _log(f"Voz recortada: {duracion:.2f}s | Vosk: {texto_vosk!r}")
+        _log(
+            f"Voz recortada: {duracion:.2f}s | "
+            f"segmentos={len(segmentos_vosk)} | Vosk: {texto_vosk!r}"
+        )
 
         if on_speech_end is not None:
             try:
@@ -678,9 +790,15 @@ class LocalSTT:
     def _resolver(self, texto_vosk: str, voz: np.ndarray, duracion: float) -> str:
         corto = duracion < CORTE_CORTO_SEG
         # Para turnos cortos/medios se confía en Vosk y se evita el coste de
-        # NeMo (cientos de ms). NeMo se reserva para frases largas o cuando
-        # Vosk no devolvió texto.
-        usar_vosk = bool(texto_vosk) and duracion < self._vosk_max
+        # NeMo (cientos de ms). NeMo se usa para frases largas, cuando Vosk
+        # no devolvió texto o cuando su texto parece demasiado pobre para el
+        # audio capturado (posible mala transcripción).
+        sospechoso = _texto_sospechoso(texto_vosk, duracion)
+        usar_vosk = (
+            bool(texto_vosk)
+            and duracion < self._vosk_max
+            and not sospechoso
+        )
         texto = texto_vosk
 
         if self.sherpa is not None and (not usar_vosk or not texto_vosk):
@@ -732,7 +850,13 @@ def _recortar_voz(
     umbral: float,
     silencio_max: float,
 ) -> tuple[np.ndarray, float]:
-    """Recorta la voz conservando pre-roll y padding."""
+    """Recorta el silencio de los extremos, conservando pausas internas.
+
+    Antes se cortaba en el primer hueco mayor que ``silencio_max``. Eso
+    truncaba la frase cuando el usuario hacía una pausa natural a mitad y
+    empeoraba la transcripción. Ahora se busca el primer y el último bloque
+    con voz y se conserva todo lo que hay entre ellos.
+    """
     rms_chunks: list[float] = []
     for i in range(0, len(audio), CHUNK_SIZE):
         chunk = audio[i : i + CHUNK_SIZE]
@@ -745,8 +869,16 @@ def _recortar_voz(
     umbral = max(UMBRAL_RMS_MIN, min(umbral, UMBRAL_RMS_MAX))
 
     def primer_voz(u: float) -> int | None:
-        for i in range(1, len(rms_chunks) - 1):
-            if rms_chunks[i] > u and rms_chunks[i + 1] > u:
+        for i in range(len(rms_chunks)):
+            if rms_chunks[i] > u:
+                return i
+        return None
+
+    def ultimo_voz(u: float) -> int | None:
+        # Incluir el último bloque con voz aunque sea corto (una fricativa
+        # final puede durar menos de dos bloques y antes se perdía).
+        for i in range(len(rms_chunks) - 1, -1, -1):
+            if rms_chunks[i] > u:
                 return i
         return None
 
@@ -764,21 +896,17 @@ def _recortar_voz(
             return np.zeros(0, dtype=np.float32), 0.0
         umbral = u2
 
-    ultimo = primer
-    hueco = 0
-    for i in range(primer + 1, len(rms_chunks)):
-        if rms_chunks[i] > umbral:
-            ultimo = i
-            hueco = 0
-        else:
-            hueco += 1
-            if hueco * CHUNK_SIZE / SAMPLE_RATE > silencio_max:
-                break
+    ultimo = ultimo_voz(umbral)
+    if ultimo is None or ultimo < primer:
+        ultimo = primer
 
+    # Conservar un pequeño pre-roll y la cola justa para que el modelo no
+    # pierda la primera ni la última sílaba.
     inicio_i = max(0, (primer - 2) * CHUNK_SIZE)
-    fin_i = min(len(audio), (ultimo + 2) * CHUNK_SIZE)
+    cola = int(SAMPLE_RATE * min(max(silencio_max, 0.15), 0.45))
+    fin_i = min(len(audio), (ultimo + 1) * CHUNK_SIZE + cola)
     voz = audio[inicio_i:fin_i]
-    duracion = len(voz) / SAMPLE_RATE
+    duracion = (ultimo + 1 - primer) * CHUNK_SIZE / SAMPLE_RATE
     if len(voz) < SAMPLE_RATE * 0.12:
         return np.zeros(0, dtype=np.float32), 0.0
 
