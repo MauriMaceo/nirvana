@@ -33,12 +33,12 @@ class FakeModel:
     def __init__(self):
         self.calls = []
 
-    def stream(self, messages):
+    def stream(self, messages, options=None):
         self.calls.append(list(messages))
         yield "respuesta"
 
-    def complete(self, messages):
-        return "".join(self.stream(messages))
+    def complete(self, messages, options=None):
+        return "".join(self.stream(messages, options=options))
 
 
 class FakeSink:

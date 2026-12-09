@@ -23,7 +23,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
-legacy = ["ollama>=0.4.0"]
 
 [project.scripts]
 nirvana = "artificial_nirvana.bootstrap:main"

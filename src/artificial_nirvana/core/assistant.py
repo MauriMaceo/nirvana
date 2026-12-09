@@ -204,10 +204,12 @@ class Assistant:
                     nuevo.profile,
                     max_history=nuevo.ui.max_history,
                     max_context=nuevo.ui.max_context,
+                    llm=nuevo.llm,
                 )
             else:
                 if rebuild_model:
                     self._conversation.set_model(new_model)
+                self._conversation.set_llm(nuevo.llm)
                 self._conversation.set_profile(nuevo.profile)
                 self._conversation.configure_window(
                     nuevo.ui.max_history, nuevo.ui.max_context

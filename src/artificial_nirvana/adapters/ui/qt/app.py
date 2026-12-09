@@ -869,21 +869,33 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event) -> None:
+        # Cerrar la ventana no cierra la app: se oculta en la bandeja y
+        # sigue funcionando en segundo plano (escucha y responde sin
+        # ventana). Solo «Salir» del menú de la bandeja termina el proceso.
         if (
             not self._really_quit
             and self._tray is not None
             and self._tray.isVisible()
-            and self.assistant.config.wake.enabled
         ):
             event.ignore()
             self.hide()
+            if self.assistant.config.wake.enabled:
+                mensaje = (
+                    "Sigo escuchando en segundo plano. Di el nombre del "
+                    "asistente o usa el icono de la bandeja para volver."
+                )
+            else:
+                mensaje = (
+                    "Sigo en segundo plano. Usa el icono de la bandeja "
+                    "para volver o salir."
+                )
             self._tray.showMessage(
                 "Artificial Nirvana",
-                "Sigo escuchando en segundo plano. Usa el icono de la "
-                "bandeja para volver o salir.",
+                mensaje,
                 QSystemTrayIcon.MessageIcon.Information,
                 4000,
             )
+            self._sync_wake()
             return
 
         self._closing = True
@@ -906,6 +918,12 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         super().closeEvent(event)
+        # Con ``quitOnLastWindowClosed`` desactivado, «Salir» debe cerrar
+        # el bucle de eventos de forma explícita.
+        if self._really_quit:
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
 
 
 def run(assistant: Assistant, *, background: bool = False) -> int:
@@ -917,6 +935,10 @@ def run(assistant: Assistant, *, background: bool = False) -> int:
     app.setFont(QFont(family, 10))
 
     window = MainWindow(assistant)
+    # Si hay bandeja, cerrar la ventana la oculta y la app sigue viva en
+    # segundo plano. Sin bandeja no habría forma de recuperarla, así que
+    # se mantiene el cierre normal (la app termina).
+    app.setQuitOnLastWindowClosed(not window.tray_available)
     # ``--background`` arranca solo en la bandeja. Si no hay bandeja en el
     # escritorio, se muestra la ventana para que la app sea utilizable.
     if not background or not window.tray_available:

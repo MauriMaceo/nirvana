@@ -11,7 +11,7 @@ import threading
 from collections.abc import Iterator, Sequence
 
 from ...config import resolve_api_key
-from ...core.models import LLMSettings, Message
+from ...core.models import GenerationOptions, LLMSettings, Message
 from ...core.prompt import CONTINUATION_PROMPT
 
 KNOWN_MODELS = (
@@ -69,13 +69,18 @@ class GroqChatModel:
             self._client = Groq(**kwargs)
             return self._client
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
+    def stream(
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions | None = None,
+    ) -> Iterator[str]:
+        max_tokens, max_continuations = self._limits(options)
         msgs = [self._as_dict(m) for m in messages]
         client = self._get_client()
 
         texto_completo = ""
-        for intento in range(self.max_continuations + 1):
-            stream = self._create_stream(client, msgs)
+        for intento in range(max_continuations + 1):
+            stream = self._create_stream(client, msgs, max_tokens)
             fragmento = ""
             finish_reason = ""
 
@@ -93,25 +98,40 @@ class GroqChatModel:
             if finish_reason != "length":
                 return
 
-            if intento >= self.max_continuations:
-                yield (
-                    f"\n\n[La respuesta se cortó tras "
-                    f"{self.max_continuations + 1} llamadas de "
-                    f"{self.max_tokens} tokens. Pide «continúa» para seguir.]"
-                )
+            if intento >= max_continuations:
+                if max_continuations > 0:
+                    yield (
+                        f"\n\n[La respuesta se cortó tras "
+                        f"{max_continuations + 1} llamadas de "
+                        f"{max_tokens} tokens. Pide «continúa» para seguir.]"
+                    )
                 return
 
             msgs.append({"role": "assistant", "content": fragmento})
             msgs.append({"role": "user", "content": CONTINUATION_PROMPT})
 
-    def complete(self, messages: Sequence[Message]) -> str:
-        return "".join(self.stream(messages))
+    def complete(
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions | None = None,
+    ) -> str:
+        return "".join(self.stream(messages, options=options))
 
-    def _create_stream(self, client, messages: list[dict]):
+    def _limits(self, options: GenerationOptions | None) -> tuple[int, int]:
+        max_tokens = self.max_tokens
+        max_continuations = self.max_continuations
+        if options is not None:
+            if options.max_tokens is not None:
+                max_tokens = max(1, int(options.max_tokens))
+            if options.max_continuations is not None:
+                max_continuations = max(0, int(options.max_continuations))
+        return max_tokens, max_continuations
+
+    def _create_stream(self, client, messages: list[dict], max_tokens: int):
         kwargs = {
             "model": self.model,
             "messages": messages,
-            "max_tokens": self.max_tokens,
+            "max_tokens": max_tokens,
             "stream": True,
         }
         if not self.thinking:

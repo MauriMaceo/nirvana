@@ -1,3 +1,0 @@
-#!/bin/bash
-# Shim temporal: Madison ahora se llama Artificial Nirvana.
-exec "$(dirname "$0")/nirvana" "$@"

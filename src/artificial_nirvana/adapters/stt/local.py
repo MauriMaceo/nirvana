@@ -44,32 +44,32 @@ def _env(*names: str, default: str = "") -> str:
 SAMPLE_RATE = 16000
 CHUNK_SIZE = 2000  # 0.125 s
 SILENCIO_MAX_SEG = float(
-    _env("NIRVANA_STT_SILENCIO", "MADISON_STT_SILENCIO", default="0.4")
+    _env("NIRVANA_STT_SILENCIO", default="0.4")
 )
 SILENCIO_PAUSA_SEG = float(
-    _env("NIRVANA_STT_PAUSA", "MADISON_STT_PAUSA", default="1.2")
+    _env("NIRVANA_STT_PAUSA", default="1.2")
 )
 SILENCIO_INICIAL_SEG = float(
-    _env("NIRVANA_STT_SILENCIO_INICIAL", "MADISON_STT_SILENCIO_INICIAL", default="4.0")
+    _env("NIRVANA_STT_SILENCIO_INICIAL", default="4.0")
 )
 TIEMPO_MAX_SEG = float(
-    _env("NIRVANA_STT_TIEMPO_MAX", "MADISON_STT_TIEMPO_MAX", default="10.0")
+    _env("NIRVANA_STT_TIEMPO_MAX", default="10.0")
 )
 DESCARTE_INICIAL_SEG = float(
-    _env("NIRVANA_STT_CALIBRACION", "MADISON_STT_CALIBRACION", default="0.15")
+    _env("NIRVANA_STT_CALIBRACION", default="0.15")
 )
 UMBRAL_RMS_MIN = 0.02
 UMBRAL_RMS_MAX = 0.20
 FACTOR_UMBRAL = 2.5
 CORTE_CORTO_SEG = float(
-    _env("NIRVANA_STT_CORTO", "MADISON_STT_CORTO", default="1.2")
+    _env("NIRVANA_STT_CORTO", default="1.2")
 )
 VOSK_MAX_SEG = float(
-    _env("NIRVANA_STT_VOSK_MAX", "MADISON_STT_VOSK_MAX", default="2.0")
+    _env("NIRVANA_STT_VOSK_MAX", default="2.0")
 )
-PAD_SEG = float(_env("NIRVANA_STT_PAD", "MADISON_STT_PAD", default="0.30"))
+PAD_SEG = float(_env("NIRVANA_STT_PAD", default="0.30"))
 BACKEND_DEFAULT = _env(
-    "NIRVANA_STT_BACKEND", "MADISON_STT_BACKEND", default="hibrido"
+    "NIRVANA_STT_BACKEND", default="hibrido"
 ).lower()
 DEBUG = _env("DEBUG_STT", default="0") == "1"
 
@@ -182,8 +182,6 @@ class LocalSTT:
         variants = {base} if base else set()
         if base == "nirvana":
             variants |= {"nirbana", "mirvana", "nirvanna", "nibana", "nirvaba"}
-        elif base == "madison":
-            variants |= {"mason", "marisol", "marison", "may son"}
         return variants
 
     def set_name(self, name: str) -> None:
@@ -457,9 +455,7 @@ class LocalSTT:
                     "blocksize": CHUNK_SIZE,
                     "callback": callback,
                 }
-                device = _env(
-                    "NIRVANA_INPUT_DEVICE", "MADISON_INPUT_DEVICE"
-                )
+                device = _env("NIRVANA_INPUT_DEVICE")
                 if device:
                     kwargs["device"] = device
                 with sd.RawInputStream(**kwargs):

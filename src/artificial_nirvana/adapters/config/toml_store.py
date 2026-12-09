@@ -10,7 +10,7 @@ from pathlib import Path
 
 import tomli_w
 
-from ...config import default_config_path, legacy_defaults, load_environment
+from ...config import default_config_path, env_overrides, load_environment
 from ...core.models import AppConfig
 
 
@@ -32,9 +32,9 @@ class TomlProfileStore:
         load_environment()
         if not self._path.exists():
             config = AppConfig()
-            legacy = legacy_defaults()
-            if legacy:
-                config.llm = replace(config.llm, **legacy).normalized()
+            overrides = env_overrides()
+            if overrides:
+                config.llm = replace(config.llm, **overrides).normalized()
             return config.normalized()
 
         try:
@@ -48,9 +48,9 @@ class TomlProfileStore:
             # Un TOML editado a mano con tipos incorrectos no debe impedir
             # arrancar: se vuelve a los valores por defecto.
             return AppConfig().normalized()
-        legacy = legacy_defaults()
-        if legacy:
-            config.llm = replace(config.llm, **legacy).normalized()
+        overrides = env_overrides()
+        if overrides:
+            config.llm = replace(config.llm, **overrides).normalized()
         return config
 
     def save(self, config: AppConfig) -> None:

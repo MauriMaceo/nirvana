@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from .models import AppConfig, Message, Voice
+from .models import AppConfig, GenerationOptions, Message, Voice
 
 PartialCallback = Callable[[str], None]
 SpeechEndCallback = Callable[[], None]
@@ -21,11 +21,23 @@ SpeechEndCallback = Callable[[], None]
 class ChatModel(Protocol):
     """Modelo conversacional con streaming."""
 
-    def stream(self, messages: Sequence[Message]) -> Iterator[str]:
-        """Emite fragmentos de la respuesta en orden."""
+    def stream(
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions | None = None,
+    ) -> Iterator[str]:
+        """Emite fragmentos de la respuesta en orden.
+
+        ``options`` permite limitar tokens o continuaciones para este
+        turno sin reconstruir el adaptador.
+        """
         ...
 
-    def complete(self, messages: Sequence[Message]) -> str:
+    def complete(
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions | None = None,
+    ) -> str:
         """Devuelve la respuesta completa."""
         ...
 

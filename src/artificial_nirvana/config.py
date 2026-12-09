@@ -211,17 +211,17 @@ def voice_path(voice: Voice, voices_dir: Path | None = None) -> Path:
     return base / voice.filename
 
 
-def legacy_defaults() -> dict[str, Any]:
-    """Valores antiguos de Madison que aún respetamos al arrancar."""
+def env_overrides() -> dict[str, Any]:
+    """Ajustes que pueden venir del entorno al arrancar."""
     load_environment()
     result: dict[str, Any] = {}
-    max_tokens = _env("NIRVANA_MAX_TOKENS", "MADISON_MAX_TOKENS")
+    max_tokens = _env("NIRVANA_MAX_TOKENS")
     if max_tokens:
         try:
             result["max_tokens"] = int(max_tokens)
         except ValueError:
             pass
-    max_cont = _env("NIRVANA_MAX_CONT", "MADISON_MAX_CONT")
+    max_cont = _env("NIRVANA_MAX_CONT")
     if max_cont:
         try:
             result["max_continuations"] = int(max_cont)
@@ -231,19 +231,17 @@ def legacy_defaults() -> dict[str, Any]:
 
 
 def stt_model_paths() -> tuple[Path, Path]:
-    """Rutas de los modelos Vosk y NeMo, con compatibilidad MADISON_*."""
+    """Rutas de los modelos Vosk y NeMo."""
     root = find_project_root() or Path.cwd()
     vosk = Path(
         _env(
             "NIRVANA_VOSK_MODEL",
-            "MADISON_VOSK_MODEL",
             default=str(root / "models" / "vosk-model-small-es-0.42"),
         )
     )
     nemo = Path(
         _env(
             "NIRVANA_STT_MODEL",
-            "MADISON_STT_MODEL",
             default=str(
                 root
                 / "models"

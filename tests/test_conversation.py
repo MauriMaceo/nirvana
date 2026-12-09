@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from artificial_nirvana.core.conversation import Conversation
-from artificial_nirvana.core.models import AssistantProfile, Message
+from artificial_nirvana.core.models import AssistantProfile, LLMSettings, Message
 
 
 class FakeChatModel:
@@ -11,16 +11,18 @@ class FakeChatModel:
         self.tokens = tokens or ["Hola", ", soy ", "Nirvana."]
         self.error = error
         self.llamadas: list[list[Message]] = []
+        self.options = []
 
-    def stream(self, messages):
+    def stream(self, messages, options=None):
         self.llamadas.append(list(messages))
+        self.options.append(options)
         if self.error is not None:
             raise self.error
         for token in self.tokens:
             yield token
 
-    def complete(self, messages) -> str:
-        return "".join(self.stream(messages))
+    def complete(self, messages, options=None) -> str:
+        return "".join(self.stream(messages, options=options))
 
 
 def test_stream_reply_uses_profile_and_records_history():
@@ -69,7 +71,7 @@ def test_error_before_tokens_rolls_back_user_message():
 
 def test_partial_response_is_kept_when_stream_fails():
     class PartialModel(FakeChatModel):
-        def stream(self, messages):
+        def stream(self, messages, options=None):
             yield "parte "
             raise RuntimeError("se cortó")
 
@@ -78,3 +80,57 @@ def test_partial_response_is_kept_when_stream_fails():
         list(convo.stream_reply("hola"))
     assert [m.role for m in convo.history] == ["user", "assistant"]
     assert convo.history[1].content == "parte "
+
+
+def test_opinion_question_uses_quick_options_and_prompt():
+    model = FakeChatModel(["Preferiría C, por su control."])
+    convo = Conversation(
+        model,
+        AssistantProfile(),
+        llm=LLMSettings(max_tokens=600, max_continuations=3),
+    )
+    list(
+        convo.stream_reply(
+            "¿Si pudieras elegir un lenguaje de programación cuál elegirías?"
+        )
+    )
+
+    opciones = model.options[-1]
+    assert opciones.max_tokens == 160
+    assert opciones.max_continuations == 0
+    prompt = model.llamadas[-1][0].content
+    assert "respuesta rápida" in prompt
+    assert "Opciones para profundizar" not in prompt
+
+
+def test_detailed_request_keeps_full_limits():
+    model = FakeChatModel(["Una explicación larga."])
+    convo = Conversation(
+        model,
+        AssistantProfile(),
+        llm=LLMSettings(max_tokens=600, max_continuations=3),
+    )
+    list(
+        convo.stream_reply(
+            "Explícame paso a paso cómo funciona un transistor bipolar."
+        )
+    )
+
+    opciones = model.options[-1]
+    assert opciones.max_tokens == 600
+    assert opciones.max_continuations == 3
+    prompt = model.llamadas[-1][0].content
+    assert "respuesta detallada" in prompt
+    assert "Opciones para profundizar" in prompt
+
+
+def test_quick_reply_uses_shorter_context_window():
+    model = FakeChatModel(["ok"])
+    convo = Conversation(
+        model, AssistantProfile(), max_history=20, max_context=10
+    )
+    for i in range(8):
+        list(convo.stream_reply(f"pregunta {i}"))
+    # La respuesta rápida no necesita todo el historial reciente.
+    contexto = model.llamadas[-1]
+    assert len(contexto) <= 7  # system + hasta 6 mensajes

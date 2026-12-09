@@ -4,10 +4,6 @@ Asistente conversacional modular para apoyo técnico y conversación natural.
 Núcleo independiente de la interfaz y de los proveedores, con arquitectura
 de **puertos y adaptadores** (hexagonal).
 
-El software se llamaba antes **Madison**. El paquete `madison` y sus
-lanzadores se conservan temporalmente como legado; el desarrollo nuevo vive
-en `artificial_nirvana` y se lanza con el comando `nirvana`.
-
 ---
 
 ## 1. Qué incluye
@@ -20,6 +16,9 @@ en `artificial_nirvana` y se lanza con el comando `nirvana`.
   editan desde la interfaz y se guardan en un TOML local.
 - **Groq** como primer adaptador conversacional, con streaming y
   auto-continuación cuando la respuesta se corta por límite de tokens.
+- **Profundidad adaptativa**: el núcleo clasifica cada pregunta y responde
+  breve (1–2 frases), normal (2–5) o detallada, con topes de tokens por
+  turno. Funciona igual con cualquier proveedor.
 - **TTS local con Piper**: modelo persistente, síntesis por frases y
   reproducción en streaming. Barge-in al pulsar el micrófono o enviar otro
   mensaje.
@@ -36,8 +35,7 @@ en `artificial_nirvana` y se lanza con el comando `nirvana`.
 
 Lo que **no** está cableado todavía en el núcleo nuevo:
 
-- Modelos conversacionales locales (Ollama). El código legado se conserva,
-  pero la app nueva usa APIs cloud.
+- Modelos conversacionales locales (Ollama). La app usa APIs cloud.
 - Agente con herramientas (lectura/escritura de archivos, KiCad, etc.).
 - Persistencia de conversaciones entre sesiones.
 - Adaptador OpenAI-compatible/Anthropic/Gemini. La arquitectura está lista.
@@ -68,8 +66,8 @@ compilar nada.
 ### Linux
 
 ```bash
-git clone <repo> ~/madison
-cd ~/madison
+git clone <repo> ~/artificial-nirvana
+cd ~/artificial-nirvana
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -78,8 +76,8 @@ pip install -r requirements.txt
 ### Windows (PowerShell)
 
 ```powershell
-git clone <repo> $HOME\madison
-cd $HOME\madison
+git clone <repo> $HOME\artificial-nirvana
+cd $HOME\artificial-nirvana
 py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -117,8 +115,6 @@ Lanzadores incluidos:
 - `scripts/nirvana`: script de terminal Linux. Cópialo a `~/.local/bin/nirvana`.
 - `scripts/nirvana.desktop`: entrada del menú de Linux.
 - `scripts/nirvana.bat`: lanzador para Windows.
-- `scripts/madison`: alias temporal que ejecuta `nirvana`.
-- `scripts/madison.desktop`: lanzador heredado.
 
 Opciones útiles:
 
@@ -185,24 +181,24 @@ El archivo de configuración se escribe de forma atómica con modo `0600`.
 Aun así, para producción se recomienda mantener la clave en el entorno o en
 un gestor de secretos.
 
-### Variables de entorno compatibles
+### Variables de entorno
 
-| Variable nueva | Variable legada | Uso |
-| :--- | :--- | :--- |
-| `NIRVANA_GROQ_API_KEY` | `GROQ_API_KEY` | Clave de Groq |
-| `NIRVANA_MAX_TOKENS` | `MADISON_MAX_TOKENS` | Tokens por llamada |
-| `NIRVANA_MAX_CONT` | `MADISON_MAX_CONT` | Continuaciones máximas |
-| `NIRVANA_STT_BACKEND` | `MADISON_STT_BACKEND` | `hibrido`, `vosk`, `es`, `parakeet` |
-| `NIRVANA_STT_SILENCIO` | `MADISON_STT_SILENCIO` | Silencio de fin de turno (0.4 s) |
-| `NIRVANA_STT_PAUSA` | `MADISON_STT_PAUSA` | Espera extra si la frase queda a medias (1.2 s) |
-| `NIRVANA_STT_SILENCIO_INICIAL` | `MADISON_STT_SILENCIO_INICIAL` | Tiempo para empezar a hablar (4 s) |
-| `NIRVANA_STT_VOSK_MAX` | `MADISON_STT_VOSK_MAX` | Duración máxima que se resuelve con Vosk sin NeMo (2 s) |
-| `NIRVANA_STT_MODEL` | `MADISON_STT_MODEL` | Modelo NeMo/sherpa |
-| `NIRVANA_VOSK_MODEL` | `MADISON_VOSK_MODEL` | Modelo Vosk |
-| `NIRVANA_INPUT_DEVICE` | `MADISON_INPUT_DEVICE` | Índice/nombre del micrófono para `sounddevice` |
-| `NIRVANA_VOICES_DIR` | — | Directorio de voces Piper |
-| `NIRVANA_VOICES_CATALOG` | — | Catálogo de voces TOML |
-| `NIRVANA_CONFIG` | — | Ruta alternativa de `config.toml` |
+| Variable | Uso |
+| :--- | :--- |
+| `NIRVANA_GROQ_API_KEY` / `GROQ_API_KEY` | Clave de Groq |
+| `NIRVANA_MAX_TOKENS` | Tokens por llamada |
+| `NIRVANA_MAX_CONT` | Continuaciones máximas |
+| `NIRVANA_STT_BACKEND` | `hibrido`, `vosk`, `es`, `parakeet` |
+| `NIRVANA_STT_SILENCIO` | Silencio de fin de turno (0.4 s) |
+| `NIRVANA_STT_PAUSA` | Espera extra si la frase queda a medias (1.2 s) |
+| `NIRVANA_STT_SILENCIO_INICIAL` | Tiempo para empezar a hablar (4 s) |
+| `NIRVANA_STT_VOSK_MAX` | Duración máxima que se resuelve con Vosk sin NeMo (2 s) |
+| `NIRVANA_STT_MODEL` | Modelo NeMo/sherpa |
+| `NIRVANA_VOSK_MODEL` | Modelo Vosk |
+| `NIRVANA_INPUT_DEVICE` | Índice/nombre del micrófono para `sounddevice` |
+| `NIRVANA_VOICES_DIR` | Directorio de voces Piper |
+| `NIRVANA_VOICES_CATALOG` | Catálogo de voces TOML |
+| `NIRVANA_CONFIG` | Ruta alternativa de `config.toml` |
 
 ---
 
@@ -223,8 +219,8 @@ Voces incluidas en el catálogo:
 Descarga de las tres voces:
 
 ```bash
-mkdir -p ~/madison/voices
-cd ~/madison/voices
+mkdir -p ~/artificial-nirvana/voices
+cd ~/artificial-nirvana/voices
 
 for par in \
   "es/es_AR/daniela/high/es_AR-daniela-high" \
@@ -255,8 +251,8 @@ NIRVANA_VOICES_DIR=/ruta/a/mis/voces nirvana
 ### Vosk `small-es` (turnos cortos)
 
 ```bash
-mkdir -p ~/madison/models
-cd ~/madison/models
+mkdir -p ~/artificial-nirvana/models
+cd ~/artificial-nirvana/models
 wget -c "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
 unzip -q vosk-model-small-es-0.42.zip
 rm vosk-model-small-es-0.42.zip
@@ -265,7 +261,7 @@ rm vosk-model-small-es-0.42.zip
 ### NeMo FastConformer ES int8 (frases largas)
 
 ```bash
-cd ~/madison/models
+cd ~/artificial-nirvana/models
 wget -c "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2"
 tar xjf sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2
 rm sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2
@@ -353,8 +349,9 @@ entre su tecnología y los tipos del dominio.
   - **Escuchar ahora** (equivale al micrófono).
   - **Conversación automática** (activar/desactivar el modo).
   - **Salir**.
-  Si la conversación automática está activa, cerrar la ventana la oculta en
-  lugar de terminarla, y la app sigue escuchando el nombre en segundo plano.
+  Cerrar la ventana la oculta en la bandeja y la app sigue en segundo plano
+  (escuchando si la conversación automática está activa). Usa **Mostrar
+  ventana** para volver o **Salir** para terminar el proceso.
 - **Ajustes ⚙**:
   - Nombre del asistente.
   - Idioma y género de la voz.
@@ -399,6 +396,23 @@ de hasta 2 s se resuelven solo con Vosk y se evita el coste de NeMo; este
 último queda para frases largas. El TTS empieza a hablar con la primera
 frase o cláusula, sin esperar a que el modelo termine toda la respuesta.
 
+### Profundidad de las respuestas
+
+El núcleo decide la profundidad a partir del texto de cada pregunta, sin
+depender del proveedor:
+
+- **Rápida**: saludos, opiniones o preguntas cortas. Responde en 1–2 frases,
+  sin listas ni «¿quieres profundizar?», con un tope de 160 tokens y sin
+  continuaciones.
+- **Normal**: preguntas técnicas o explicaciones sencillas. Responde en 2–5
+  frases, hasta 400 tokens.
+- **Detallada**: cuando pides explícitamente detalle, pasos, código,
+  comparaciones o resoluciones. Usa los límites configurados.
+
+La ventana de contexto también se recorta en las respuestas rápidas, lo que
+reduce el prefill y el tiempo hasta el primer token. Al no continuar las
+respuestas rápidas se evita además la pausa de una segunda llamada al modelo.
+
 ---
 
 ## 10. Tests
@@ -421,22 +435,7 @@ Cubren:
 
 ---
 
-## 11. Legado Madison
-
-El paquete `src/madison/` sigue presente para no romper la app GTK y los
-scripts antiguos:
-
-- `src/madison/ui/main.py`: UI GTK3 legada.
-- `src/madison/providers/ollama.py`: cliente Ollama legado.
-- `src/madison/agent/`: agente con herramientas.
-- `scripts/madison`: alias que ejecuta `nirvana`.
-
-La app nueva no usa esos módulos. Se eliminarán cuando la paridad esté
-validada y el usuario lo confirme.
-
----
-
-## 12. Roadmap
+## 11. Roadmap
 
 1. Adaptador OpenAI-compatible (OpenAI, OpenRouter, Mistral, DeepSeek).
 2. Persistencia de conversaciones (SQLite).
@@ -448,7 +447,7 @@ validada y el usuario lo confirme.
 
 ---
 
-## 13. Limitaciones conocidas
+## 12. Limitaciones conocidas
 
 - **Groq free tier**: 1000 OTPM. Con `max_tokens=600`, ~1.6 peticiones por
   minuto. Si se excede, la UI muestra el error devuelto por la API.
@@ -474,6 +473,6 @@ validada y el usuario lo confirme.
 
 ---
 
-## 14. Licencia
+## 13. Licencia
 
 Pendiente de definir.

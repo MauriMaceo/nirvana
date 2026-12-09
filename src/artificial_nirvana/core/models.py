@@ -29,6 +29,18 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
+class GenerationOptions:
+    """Ajustes efímeros para un turno concreto.
+
+    El núcleo los calcula según la profundidad de la pregunta. Un valor
+    ``None`` significa "usa el valor configurado en el adaptador".
+    """
+
+    max_tokens: int | None = None
+    max_continuations: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Voice:
     """Una voz disponible en el catálogo local."""
 

@@ -20,23 +20,23 @@ from artificial_nirvana.core.models import AppConfig, AssistantProfile, WakeSett
 
 
 class FakeModel:
-    def stream(self, messages):
+    def stream(self, messages, options=None):
         yield "Hola, "
         yield "soy Nirvana."
 
-    def complete(self, messages):
-        return "".join(self.stream(messages))
+    def complete(self, messages, options=None):
+        return "".join(self.stream(messages, options=options))
 
 
 class SlowModel:
-    def stream(self, messages):
+    def stream(self, messages, options=None):
         user = messages[-1].content
         for index in range(60):
             time.sleep(0.005)
             yield f"{user}-{index} "
 
-    def complete(self, messages):
-        return "".join(self.stream(messages))
+    def complete(self, messages, options=None):
+        return "".join(self.stream(messages, options=options))
 
 
 class FakeSink:
@@ -102,6 +102,20 @@ class FakeSTT:
     def stop_wake_listener(self):
         self.stopped += 1
         self.wake_running = False
+
+
+class FakeTray:
+    """Bandeja falsa para probar el cierre sin un escritorio real."""
+
+    def __init__(self):
+        self.visible = True
+        self.messages: list[tuple] = []
+
+    def isVisible(self):
+        return self.visible
+
+    def showMessage(self, *args, **kwargs):
+        self.messages.append((args, kwargs))
 
 
 class MemoryStore:
@@ -340,4 +354,54 @@ def test_wake_in_background_does_not_show_window(qapp, tmp_path: Path):
     assert stt.listen_calls >= 1
     assert window.isVisible() is False
     window.close()
+
+
+def test_close_hides_to_tray_even_without_wake(qapp, tmp_path: Path):
+    assistant = make_assistant(tmp_path)  # wake desactivado por defecto
+    window = MainWindow(assistant)
+    window._wake_timer.stop()
+    tray = FakeTray()
+    window._tray = tray
+    window.show()
+    qapp.processEvents()
+
+    window.close()
+    qapp.processEvents()
+
+    assert window.isVisible() is False
+    assert window._closing is False  # la app sigue viva
+    assert tray.messages  # avisó de que sigue en segundo plano
+    window.deleteLater()
+
+
+def test_close_keeps_wake_running_in_background(qapp, tmp_path: Path):
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    config = AppConfig(wake=WakeSettings(enabled=True))
+    stt = FakeSTT()
+    assistant = Assistant(
+        config,
+        MemoryStore(config),
+        catalog,
+        Path(__file__).parent.parent / "voices",
+        chat_model_factory=lambda cfg: FakeModel(),
+        tts_factory=lambda cfg, voice: FakeTTS(voice),
+        stt=stt,
+    )
+    window = MainWindow(assistant)
+    window._wake_timer.stop()
+    window._tray = FakeTray()
+    window.show()
+    qapp.processEvents()
+    window._sync_wake()
+    assert stt.wake_running is True
+
+    window.close()
+    qapp.processEvents()
+
+    assert window.isVisible() is False
+    assert window._closing is False
+    assert stt.wake_running is True  # siguió escuchando sin ventana
+    window.deleteLater()
 
