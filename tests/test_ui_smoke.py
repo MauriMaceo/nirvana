@@ -12,11 +12,11 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication
 
-from artificial_nirvana.adapters.ui.qt.app import MainWindow
-from artificial_nirvana.adapters.ui.qt.settings import SettingsDialog
-from artificial_nirvana.config import VoiceCatalog
-from artificial_nirvana.core.assistant import Assistant
-from artificial_nirvana.core.models import AppConfig, AssistantProfile, WakeSettings
+from nirvana.adapters.ui.qt.app import MainWindow
+from nirvana.adapters.ui.qt.settings import SettingsDialog
+from nirvana.config import VoiceCatalog
+from nirvana.core.assistant import Assistant
+from nirvana.core.models import AppConfig, AssistantProfile, WakeSettings
 
 
 class FakeModel:
@@ -161,7 +161,7 @@ def test_main_window_builds_and_streams(qapp, tmp_path: Path):
     window.show()
     qapp.processEvents()
 
-    assert "Artificial Nirvana" in window.windowTitle()
+    assert "Nirvana" in window.windowTitle()
     assert "Nirvana" in window._subtitle.text()
     assert window._chat._empty_title is not None
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from artificial_nirvana.adapters.llm.groq import GroqChatModel
-from artificial_nirvana.core.models import GenerationOptions, Message
+from nirvana.adapters.llm.groq import GroqChatModel
+from nirvana.core.models import GenerationOptions, Message
 
 
 class _Delta:

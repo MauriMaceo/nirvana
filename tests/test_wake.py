@@ -5,8 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-import artificial_nirvana.adapters.stt.local as stt_local
-from artificial_nirvana.adapters.stt.local import (
+import nirvana.adapters.stt.local as stt_local
+from nirvana.adapters.stt.local import (
     CHUNK_SIZE,
     SAMPLE_RATE,
     LocalSTT,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from artificial_nirvana.core.chunker import SentenceChunker, clean_for_speech
+from nirvana.core.chunker import SentenceChunker, clean_for_speech
 
 
 def test_chunker_emits_complete_sentence():

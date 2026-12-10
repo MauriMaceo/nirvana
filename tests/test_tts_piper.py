@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from artificial_nirvana.adapters.tts.piper import (
+from nirvana.adapters.tts.piper import (
     TTS_GAP_SEG,
     _PiperSpeechSink,
     _trim_silence,

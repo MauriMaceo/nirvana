@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from artificial_nirvana.core.conversation import Conversation
-from artificial_nirvana.core.models import AssistantProfile, LLMSettings, Message
+from nirvana.core.conversation import Conversation
+from nirvana.core.models import AssistantProfile, LLMSettings, Message
 
 
 class FakeChatModel:

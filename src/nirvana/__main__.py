@@ -1,4 +1,4 @@
-"""Entry point para ``python -m artificial_nirvana``."""
+"""Entry point para ``python -m nirvana``."""
 
 from __future__ import annotations
 

@@ -16,6 +16,15 @@ from .core.models import AssistantProfile, LLMSettings, Voice
 _ENV_LOADED = False
 
 
+def _env(*names: str, default: str = "") -> str:
+    """Devuelve el primer valor no vacío de las variables indicadas."""
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return default
+
+
 def find_project_root() -> Path | None:
     """Busca la raíz del repositorio (para desarrollo local)."""
     here = Path(__file__).resolve()
@@ -26,7 +35,7 @@ def find_project_root() -> Path | None:
 
 
 def default_voices_dir() -> Path:
-    env = os.getenv("NIRVANA_VOICES_DIR", "").strip()
+    env = _env("NIRVANA_VOICES_DIR")
     if env:
         return Path(env).expanduser().resolve()
     root = find_project_root()
@@ -36,7 +45,7 @@ def default_voices_dir() -> Path:
 
 
 def default_catalog_path() -> Path:
-    env = os.getenv("NIRVANA_VOICES_CATALOG", "").strip()
+    env = _env("NIRVANA_VOICES_CATALOG")
     if env:
         return Path(env).expanduser().resolve()
     root = find_project_root()
@@ -49,7 +58,7 @@ def default_catalog_path() -> Path:
 
 
 def default_config_path() -> Path:
-    env = os.getenv("NIRVANA_CONFIG", "").strip()
+    env = _env("NIRVANA_CONFIG")
     if env:
         return Path(env).expanduser().resolve()
     return Path(user_config_dir(APP_ID)) / "config.toml"
@@ -100,19 +109,8 @@ def resolve_api_key(settings: LLMSettings) -> str:
         "groq": ("NIRVANA_GROQ_API_KEY", "GROQ_API_KEY"),
         "openai": ("NIRVANA_OPENAI_API_KEY", "OPENAI_API_KEY"),
     }.get(provider, ("NIRVANA_API_KEY", "API_KEY"))
-    for name in candidates:
-        value = os.getenv(name, "").strip()
-        if value:
-            return value
-    return ""
-
-
-def _env(*names: str, default: str = "") -> str:
-    for name in names:
-        value = os.getenv(name, "").strip()
-        if value:
-            return value
-    return default
+    value = _env(*candidates)
+    return value
 
 
 @dataclass(frozen=True)

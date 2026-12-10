@@ -1,44 +1,41 @@
-# Artificial Nirvana
+# Nirvana
 
 Asistente conversacional modular para apoyo técnico y conversación natural.
 Núcleo independiente de la interfaz y de los proveedores, con arquitectura
-de **puertos y adaptadores** (hexagonal).
+de **puertos y adaptadores** (hexagonal), voz local y APIs de LLM
+intercambiables.
+
+**Nirvana** es el nombre del proyecto y también el nombre por defecto del
+asistente. El nombre del asistente se puede cambiar en Ajustes. El
+repositorio, el paquete Python y el comando de terminal usan `nirvana`.
 
 ---
 
-## 1. Qué incluye
+## 1. Estado actual
 
-- **Interfaz Qt 6 (PySide6)** moderna, simple y consistente en Linux y
-  Windows. Tema claro y oscuro, chat con burbujas, streaming token a token,
-  micrófono, ajustes y vista previa de voz.
-- **Voz configurable**: nombre del asistente, idioma, género y voz concreta.
-- **API conversacional configurable**: proveedor, modelo y clave API se
-  editan desde la interfaz y se guardan en un TOML local.
-- **Groq** como primer adaptador conversacional, con streaming y
+- **Interfaz Qt 6 (PySide6)** para Linux y Windows: chat con streaming token
+  a token, micrófono, ajustes, temas claro/oscuro y vista previa de voz.
+- **Groq** como primer proveedor conversacional, con streaming y
   auto-continuación cuando la respuesta se corta por límite de tokens.
-- **Profundidad adaptativa**: el núcleo clasifica cada pregunta y responde
-  breve (1–2 frases), normal (2–5) o detallada, con topes de tokens por
-  turno. Funciona igual con cualquier proveedor.
-- **TTS local con Piper**: modelo persistente, síntesis por frases y
-  reproducción en streaming. Barge-in al pulsar el micrófono o enviar otro
-  mensaje.
+- **Profundidad adaptativa** en el núcleo: respuestas rápidas, normales o
+  detalladas, con topes de tokens por turno. No depende del proveedor.
+- **TTS local con Piper**: modelo persistente, síntesis por frases,
+  reproducción en streaming, recorte de silencios y pausa corta entre
+  frases. Barge-in al pulsar el micrófono o enviar otro mensaje.
 - **STT local híbrido**: Vosk para turnos cortos y NeMo FastConformer ES
   (`sherpa-onnx`) para frases largas. Captura multiplataforma con
   `sounddevice` y respaldo `arecord` en Linux.
-- **Conversación automática por palabra de activación**: di el nombre del
-  asistente («Nirvana») mientras trabajas y la app empieza a escuchar. Se
-  activa desde Ajustes y se pausa sola mientras habla o responde.
-- **Icono de bandeja**: mostrar/ocultar la ventana, escuchar ahora, activar
-  la conversación automática y salir, sin depender de la ventana abierta.
+- **Conversación automática** por palabra de activación.
+- **Icono de bandeja** para mostrar/ocultar, escuchar, activar el modo
+  automático y salir.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
-- **Tests del núcleo** con modelos, voz y almacenamiento falsos.
+- **85 tests** del núcleo, adaptadores y UI en modo offscreen.
 
-Lo que **no** está cableado todavía en el núcleo nuevo:
+Para el estado detallado, las decisiones tomadas y lo que sigue, consulta:
 
-- Modelos conversacionales locales (Ollama). La app usa APIs cloud.
-- Agente con herramientas (lectura/escritura de archivos, KiCad, etc.).
-- Persistencia de conversaciones entre sesiones.
-- Adaptador OpenAI-compatible/Anthropic/Gemini. La arquitectura está lista.
+- [`CONTEXT.md`](CONTEXT.md): contexto vivo, decisiones y limitaciones.
+- [`ROADMAP.md`](ROADMAP.md): prioridades y criterios de aceptación.
+- [`AGENTS.md`](AGENTS.md): reglas para agentes y contribuidores.
 
 ---
 
@@ -47,7 +44,7 @@ Lo que **no** está cableado todavía en el núcleo nuevo:
 - Python **3.11 o superior** (probado con 3.13).
 - Linux o Windows.
 - Micrófono y altavoces para las funciones de voz.
-- Una clave de Groq (o otra API compatible cuando se añada su adaptador).
+- Una clave de Groq (u otro proveedor cuando se añada su adaptador).
 
 Dependencias de sistema en Linux (PortAudio para `sounddevice`):
 
@@ -56,45 +53,59 @@ sudo apt update
 sudo apt install -y python3-venv libportaudio2 fonts-noto-core fonts-noto-math
 ```
 
-En Windows, `sounddevice` instala PortAudio con sus wheels; no hace falta
-compilar nada.
+En Windows, `sounddevice` instala PortAudio con sus wheels.
 
 ---
 
 ## 3. Instalación
 
+La instalación de referencia vive en `~/nirvana`, que es la carpeta que crea
+un clon nuevo del repositorio:
+
+```bash
+git clone <url-del-repositorio> ~/nirvana
+cd ~/nirvana
+```
+
 ### Linux
 
 ```bash
-git clone <repo> ~/artificial-nirvana
-cd ~/artificial-nirvana
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### Windows (PowerShell)
 
 ```powershell
-git clone <repo> $HOME\artificial-nirvana
-cd $HOME\artificial-nirvana
 py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-### Instalación como paquete (opcional)
+### Instalación como paquete (recomendada para uso diario)
 
 ```bash
-pip install -e .
+python -m pip install -e .
 nirvana
 ```
 
-El proyecto también funciona sin instalar, con `PYTHONPATH=src`:
+El modo editable mantiene el comando `nirvana` apuntando a este repositorio.
+Si mueves la carpeta, vuelve a ejecutar `python -m pip install -e .` desde la
+nueva ubicación.
+
+También funciona sin instalar el paquete:
 
 ```bash
-PYTHONPATH=src python -m artificial_nirvana
+PYTHONPATH=src python -m nirvana
 ```
+
+Los lanzadores incluidos resuelven la raíz del repositorio a partir de su
+propia ruta, así que funcionan aunque el clon no se llame `nirvana`:
+
+- `scripts/nirvana`: lanzador de terminal para Linux.
+- `scripts/nirvana.desktop`: entrada del menú de Linux.
+- `scripts/nirvana.bat`: lanzador para Windows.
 
 ---
 
@@ -104,18 +115,6 @@ PYTHONPATH=src python -m artificial_nirvana
 nirvana
 ```
 
-o, desde el repositorio:
-
-```bash
-PYTHONPATH=src .venv/bin/python -m artificial_nirvana
-```
-
-Lanzadores incluidos:
-
-- `scripts/nirvana`: script de terminal Linux. Cópialo a `~/.local/bin/nirvana`.
-- `scripts/nirvana.desktop`: entrada del menú de Linux.
-- `scripts/nirvana.bat`: lanzador para Windows.
-
 Opciones útiles:
 
 ```bash
@@ -124,16 +123,30 @@ nirvana --no-voice       # no carga el STT local
 nirvana --background     # arranca minimizado en la bandeja
 ```
 
+Para instalarlo en el menú y en el `PATH` del usuario:
+
+```bash
+mkdir -p ~/.local/bin ~/.local/share/applications
+cp scripts/nirvana ~/.local/bin/nirvana
+cp scripts/nirvana.desktop ~/.local/share/applications/nirvana.desktop
+chmod +x ~/.local/bin/nirvana
+```
+
+`~/.local/bin` debe estar en `PATH`. En la mayoría de distribuciones ya lo
+está; si no, añádelo en tu shell.
+
 ---
 
 ## 5. Configuración
 
 La configuración se guarda en TOML con permisos restringidos:
 
-- Linux: `~/.config/artificial-nirvana/config.toml`
-- Windows: `%APPDATA%\artificial-nirvana\config.toml`
+- Linux: `~/.config/nirvana/config.toml`
+- Windows: `%APPDATA%\nirvana\config.toml`
 
-Puedes cambiarla con la variable `NIRVANA_CONFIG`. Ejemplo:
+Puedes cambiarla con la variable `NIRVANA_CONFIG`.
+
+Ejemplo:
 
 ```toml
 [assistant]
@@ -145,7 +158,7 @@ voice = "es_MX-claude-high"
 [llm]
 provider = "groq"
 model = "qwen/qwen3.8-27b"
-api_key = ""                # si está vacío se usa GROQ_API_KEY
+api_key = ""                # si está vacío se usa NIRVANA_GROQ_API_KEY
 base_url = ""
 max_tokens = 600
 max_continuations = 3
@@ -178,10 +191,11 @@ Si se deja vacía, se resuelve en este orden:
 3. Archivo `.env` de la raíz del proyecto (ignorado por Git)
 
 El archivo de configuración se escribe de forma atómica con modo `0600`.
-Aun así, para producción se recomienda mantener la clave en el entorno o en
-un gestor de secretos.
+Para producción, mantén la clave en el entorno o en un gestor de secretos.
 
 ### Variables de entorno
+
+Todas usan el prefijo `NIRVANA_`.
 
 | Variable | Uso |
 | :--- | :--- |
@@ -192,7 +206,7 @@ un gestor de secretos.
 | `NIRVANA_STT_SILENCIO` | Silencio de fin de turno (0.8 s) |
 | `NIRVANA_STT_PAUSA` | Espera extra si la frase queda a medias (1.5 s) |
 | `NIRVANA_STT_SILENCIO_INICIAL` | Tiempo para empezar a hablar (4 s) |
-| `NIRVANA_STT_VOSK_MAX` | Duración máxima que se resuelve con Vosk sin NeMo (2 s) |
+| `NIRVANA_STT_VOSK_MAX` | Duración máxima resuelta con Vosk sin NeMo (2 s) |
 | `NIRVANA_STT_MODEL` | Modelo NeMo/sherpa |
 | `NIRVANA_VOSK_MODEL` | Modelo Vosk |
 | `NIRVANA_INPUT_DEVICE` | Índice/nombre del micrófono para `sounddevice` |
@@ -205,11 +219,11 @@ un gestor de secretos.
 
 ## 6. Voces
 
-El catálogo versionado está en
-`src/artificial_nirvana/data/catalog.toml`. En desarrollo también se puede
-usar `voices/catalog.toml` (ignorado por Git) para apuntar a voces locales.
+El catálogo versionado está en `src/nirvana/data/catalog.toml`. En desarrollo
+también se puede usar `voices/catalog.toml` (ignorado por Git) para apuntar a
+voces locales.
 
-Voces incluidas en el catálogo:
+Voces incluidas:
 
 | Voz | Idioma | Género | Calidad |
 | :--- | :--- | :--- | :--- |
@@ -220,8 +234,8 @@ Voces incluidas en el catálogo:
 Descarga de las tres voces:
 
 ```bash
-mkdir -p ~/artificial-nirvana/voices
-cd ~/artificial-nirvana/voices
+mkdir -p ~/nirvana/voices
+cd ~/nirvana/voices
 
 for par in \
   "es/es_AR/daniela/high/es_AR-daniela-high" \
@@ -252,8 +266,8 @@ NIRVANA_VOICES_DIR=/ruta/a/mis/voces nirvana
 ### Vosk `small-es` (turnos cortos)
 
 ```bash
-mkdir -p ~/artificial-nirvana/models
-cd ~/artificial-nirvana/models
+mkdir -p ~/nirvana/models
+cd ~/nirvana/models
 wget -c "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
 unzip -q vosk-model-small-es-0.42.zip
 rm vosk-model-small-es-0.42.zip
@@ -262,7 +276,7 @@ rm vosk-model-small-es-0.42.zip
 ### NeMo FastConformer ES int8 (frases largas)
 
 ```bash
-cd ~/artificial-nirvana/models
+cd ~/nirvana/models
 wget -c "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2"
 tar xjf sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2
 rm sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2
@@ -276,15 +290,16 @@ El backend híbrido elige motor según duración y número de palabras.
 ## 8. Arquitectura
 
 ```text
-src/artificial_nirvana/
+src/nirvana/
 ├── __init__.py
-├── __main__.py              # python -m artificial_nirvana
+├── __main__.py              # python -m nirvana
 ├── bootstrap.py             # composition root: cablea adaptadores
 ├── config.py                # rutas, catálogo de voces, .env
 ├── core/
 │   ├── models.py            # Message, Voice, AssistantProfile, AppConfig
 │   ├── ports.py             # ChatModel, TextToSpeech, SpeechToText, ProfileStore
-│   ├── prompt.py            # build_system_prompt(profile)
+│   ├── prompt.py            # build_system_prompt(profile, depth)
+│   ├── depth.py             # profundidad adaptativa
 │   ├── chunker.py           # frases para TTS + limpieza
 │   ├── conversation.py      # historial y streaming
 │   └── assistant.py         # fachada de aplicación
@@ -293,13 +308,7 @@ src/artificial_nirvana/
 │   ├── tts/piper.py         # PiperTTS + SpeechSink
 │   ├── stt/local.py         # Vosk + NeMo ES + captura
 │   ├── config/toml_store.py # persistencia TOML
-│   └── ui/qt/
-│       ├── app.py           # ventana principal
-│       ├── settings.py      # diálogo de ajustes
-│       ├── widgets.py       # burbujas y chat
-│       ├── markdown.py      # Markdown/LaTeX → HTML
-│       ├── theme.py         # QSS claro/oscuro
-│       └── latex.py         # LaTeX → Unicode
+│   └── ui/qt/               # ventana, ajustes, widgets, markdown, tema
 └── data/catalog.toml        # catálogo de voces versionado
 ```
 
@@ -319,7 +328,7 @@ entre su tecnología y los tipos del dominio.
 
 1. La UI envía el texto a `Assistant.stream_reply()`.
 2. `Conversation` añade el mensaje, construye el system prompt desde el
-   perfil y llama al `ChatModel`.
+   perfil y la profundidad, y llama al `ChatModel`.
 3. Los tokens se emiten a la UI y, si el turno vino del micrófono, también
    a un `SpeechSink`.
 4. `SentenceChunker` agrupa tokens en frases; Piper las sintetiza y
@@ -333,153 +342,118 @@ entre su tecnología y los tipos del dominio.
 - **Escribir**: escribe en la barra inferior y pulsa `Enter` o **Enviar**.
 - **Hablar**: pulsa `🎙`. La app escucha, transcribe y responde también por
   audio. Pulsar el micrófono o enviar un mensaje nuevo interrumpe la
-  respuesta en curso (barge-in): se corta el audio y el streaming anterior,
-  y arranca el turno nuevo.
+  respuesta en curso (barge-in).
 - **Nueva conversación**: limpia el contexto y vuelve al estado inicial.
 - **Conversación automática**: actívala en **Ajustes ⚙ → Conversación
   automática**. Mientras trabaja en segundo plano, la app escucha solo el
-  nombre del asistente; al oírlo empieza a escuchar tu pregunta sin abrir la
-  ventana. Se pausa automáticamente mientras habla, escucha o responde, para
-  no activarse con su propia voz. Puedes añadir alias separados por comas
-  (por ejemplo `oye nirvana, hey nirvana`).
+  nombre del asistente; al oírlo empieza a escuchar tu pregunta. Se pausa
+  automáticamente mientras habla, escucha o responde. Puedes añadir alias
+  separados por comas (por ejemplo `oye nirvana, hey nirvana`).
 - **Tema claro/oscuro**: el botón ☾/☀ de la cabecera cambia el tema al
-  instante y lo guarda. También se elige en **Ajustes ⚙ → Apariencia**.
-- **Icono de bandeja**: con la app abierta aparece un icono en la bandeja
-  del sistema (área de notificación en Windows). Su menú permite:
-  - **Mostrar ventana**.
-  - **Escuchar ahora** (equivale al micrófono).
-  - **Conversación automática** (activar/desactivar el modo).
-  - **Salir**.
-  Cerrar la ventana la oculta en la bandeja y la app sigue en segundo plano
-  (escuchando si la conversación automática está activa). Usa **Mostrar
-  ventana** para volver o **Salir** para terminar el proceso.
-- **Ajustes ⚙**:
-  - Nombre del asistente.
-  - Idioma y género de la voz.
-  - Voz concreta y botón **Probar**.
-  - Proveedor, modelo y clave API.
-  - Activar/desactivar respuesta por audio.
-  - Conversación automática y sus alias.
-  - Tema claro/oscuro y tamaño del texto.
+  instante y lo guarda.
+- **Icono de bandeja**: mostrar/ocultar, escuchar ahora, activar la
+  conversación automática y salir. Cerrar la ventana la oculta en la bandeja.
+- **Ajustes ⚙**: nombre del asistente, idioma/género/voz, proveedor, modelo,
+  clave API, respuesta por audio, conversación automática, tema y tamaño de
+  texto.
 
-La configuración se aplica al guardar y se persiste en el TOML. Los cambios
-de modelo o de voz reconstruyen solo el adaptador afectado; la conversación
-actual se conserva.
+La configuración se aplica al guardar. Los cambios de modelo o de voz
+reconstruyen solo el adaptador afectado; la conversación actual se conserva.
 
-### Cómo funciona la conversación automática
+---
 
-La detección usa **Vosk en modo de reconocimiento libre**, no una gramática
-restringida: forzar la gramática hacía que Vosk transcribiera cualquier frase
-como la palabra clave y generaba falsos positivos. Para reducir activaciones
-accidentales solo se aceptan segmentos cortos (1–3 palabras) que coincidan
-con el nombre o un alias, incluidas variantes habituales del nombre.
+## 10. Voz, latencia y profundidad
 
-El detector se detiene cuando la app está escuchando, pensando o hablando, y
-se reanuda un instante después. Así no se activa con su propia voz ni con la
-respuesta que está reproduciendo.
-
-En Linux el icono aparece en la bandeja según el escritorio: en KDE o XFCE
-funciona directamente; en GNOME puede requerir la extensión *AppIndicator*.
-En Windows aparece en el área de notificación. Un botón propio en la barra de
-tareas requeriría una extensión nativa del shell, por eso la opción
-multiplataforma es el icono de bandeja.
-
-### Latencia y pausas al hablar
+### Pausas de escucha
 
 El turno se cierra tras **0,8 s** de silencio. Si la frase termina en un
 conector o muletilla (“y”, “pero”, “que”, “este”…), no hay texto todavía o
-el reconocedor sigue cambiando, se concede una **pausa extra de hasta 1,5 s**
-antes de cerrar el turno. Además, Vosk puede cerrar un segmento a mitad de
-frase en una pausa natural: se acumulan todos los segmentos para no perder
-lo ya reconocido, y el recorte conserva las pausas internas en vez de cortar
-en la primera. Si la transcripción de Vosk parece pobre para la duración del
-audio, se usa NeMo para evitar entender mal.
+el reconocedor sigue cambiando, se concede una **pausa extra de hasta 1,5 s**.
+Vosk puede cerrar un segmento a mitad de frase en una pausa natural: se
+acumulan todos los segmentos para no perder lo ya reconocido, y el recorte
+conserva las pausas internas. Si la transcripción de Vosk parece pobre para
+la duración del audio, se usa NeMo para evitar entender mal.
 
-Tras decir el nombre hay **4 s** para empezar a hablar. Además, los turnos
-de hasta 2 s se resuelven solo con Vosk y se evita el coste de NeMo; este
-último queda para frases largas. El TTS empieza a hablar con la primera
-frase o cláusula, sin esperar a que el modelo termine toda la respuesta.
-Para que el habla suene más natural, sintetiza la siguiente frase mientras
-reproduce la actual, recorta el silencio de los extremos y deja una pausa
-controlada de unos **80 ms** entre frases.
+La autocalibración de esta pausa está diseñada pero todavía no implementada;
+el detalle vive en [`CONTEXT.md`](CONTEXT.md) y [`ROADMAP.md`](ROADMAP.md).
+
+### Pausas al hablar
+
+El TTS empieza con la primera frase o cláusula, sin esperar a que el modelo
+termine toda la respuesta. Sintetiza la siguiente frase mientras reproduce la
+actual, recorta el silencio de los extremos y deja una pausa controlada de
+unos **80 ms** entre frases.
 
 ### Profundidad de las respuestas
 
 El núcleo decide la profundidad a partir del texto de cada pregunta, sin
 depender del proveedor:
 
-- **Rápida**: saludos, opiniones o preguntas cortas. Responde en 1–2 frases,
-  sin listas ni «¿quieres profundizar?», con un tope de 160 tokens y sin
-  continuaciones.
-- **Normal**: preguntas técnicas o explicaciones sencillas. Responde en 2–5
-  frases, hasta 400 tokens.
-- **Detallada**: cuando pides explícitamente detalle, pasos, código,
-  comparaciones o resoluciones. Usa los límites configurados.
+- **Rápida**: saludos, opiniones o preguntas cortas. 1–2 frases, sin listas
+  ni «¿quieres profundizar?», con un tope de 160 tokens y sin continuaciones.
+- **Normal**: preguntas técnicas o explicaciones sencillas. 2–5 frases,
+  hasta 400 tokens.
+- **Detallada**: cuando pides detalle, pasos, código, comparaciones o
+  resoluciones. Usa los límites configurados.
 
 La ventana de contexto también se recorta en las respuestas rápidas, lo que
-reduce el prefill y el tiempo hasta el primer token. Al no continuar las
-respuestas rápidas se evita además la pausa de una segunda llamada al modelo.
+reduce el prefill y el tiempo hasta el primer token.
 
 ---
 
-## 10. Tests
+## 11. Tests
 
 ```bash
-pip install pytest
 QT_QPA_PLATFORM=offscreen PYTHONPATH=src .venv/bin/python -m pytest -q
 ```
 
 Cubren:
 
 - Troceado de frases y limpieza para TTS.
-- Prompt parametrizado por nombre.
+- Prompt parametrizado por nombre y profundidad.
 - Historial, ventana de contexto y errores del stream.
 - Persistencia TOML y permisos.
 - Catálogo de voces por idioma/género.
 - Reconstrucción de adaptadores al cambiar configuración.
-- Detección de la palabra de activación y normalización del texto.
-- Humo de la UI Qt en modo offscreen, incluida la activación por nombre.
-
----
-
-## 11. Roadmap
-
-1. Adaptador OpenAI-compatible (OpenAI, OpenRouter, Mistral, DeepSeek).
-2. Persistencia de conversaciones (SQLite).
-3. Pestañas de chat con historial independiente.
-4. Agente con herramientas y confirmación humana.
-5. Wake word y detección de voz continua.
-6. Integración con KiCad vía MCP.
-7. Empaquetado con PyInstaller para Windows y AppImage/deb para Linux.
+- Detección de la palabra de activación, segmentos Vosk y recorte de audio.
+- TTS: recorte de silencios y hueco entre frases.
+- Humo de la UI Qt en modo offscreen.
 
 ---
 
 ## 12. Limitaciones conocidas
 
+- **Proveedores**: solo Groq está cableado. OpenAI-compatible, Anthropic y
+  Gemini están en el roadmap.
 - **Groq free tier**: 1000 OTPM. Con `max_tokens=600`, ~1.6 peticiones por
   minuto. Si se excede, la UI muestra el error devuelto por la API.
-- **Cold start**: la primera petición tras inactividad puede tardar varios
-  segundos en dar el primer token.
+- **Sin reintentos**: los errores 429/5xx se muestran tal cual; no hay
+  backoff automático.
+- **Contexto por mensajes**: se limita por número de mensajes, no por tokens.
 - **STT**: palabras de una sílaba siguen siendo ambiguas para cualquier ASR;
-  el híbrido Vosk + NeMo reduce mucho los fallos, no los elimina.
-- **Conversación automática**: usa Vosk y consume CPU de forma continua
-  mientras está activa. En equipos modestos puede notarse; desactívala desde
-  Ajustes o el icono de bandeja. Sigue siendo posible algún falso positivo
-  con palabras que suenen parecido al nombre.
-- **Bandeja en GNOME**: el icono puede no verse sin la extensión
-  *AppIndicator and KStatusNotifierItem Support*. En Windows aparece en el
-  área de notificación.
-- **Barge-in**: se activa al pulsar el micrófono o enviar otro mensaje. La
-  conversación automática detecta el nombre para *empezar* a escuchar, pero
-  interrumpir una respuesta a media frase sigue requiriendo el botón o un
-  mensaje nuevo.
-- **Voces**: si falta el archivo `.onnx`, se usa la voz del sistema, que no
-  respeta el género elegido.
-- **Windows**: el STT usa `sounddevice`; `arecord` y `spd-say` son solo
-  respaldos de Linux.
+  el híbrido Vosk + NeMo reduce fallos, no los elimina.
+- **Conversación automática**: usa Vosk y consume CPU de forma continua.
+  Puede haber falsos positivos con palabras que suenen parecido al nombre.
+- **Bandeja en GNOME**: puede requerir la extensión *AppIndicator and
+  KStatusNotifierItem Support*.
+- **Barge-in**: se activa al pulsar el micrófono o enviar otro mensaje; la
+  conversación automática no interrumpe una respuesta a media frase.
+- **Voces**: si falta el `.onnx`, se usa la voz del sistema, que no respeta
+  el género elegido.
+- **Windows**: `arecord` y `spd-say` son respaldos de Linux.
 
 ---
 
-## 13. Licencia
+## 13. Documentación y evolución
+
+- [`CONTEXT.md`](CONTEXT.md): estado, decisiones, deuda técnica y preguntas
+  abiertas. Es el punto de partida para nuevas decisiones de diseño.
+- [`ROADMAP.md`](ROADMAP.md): qué se hace ahora, después y más adelante.
+- [`AGENTS.md`](AGENTS.md): reglas de arquitectura, comandos y definición de
+  terminado para agentes y contribuidores.
+
+---
+
+## 14. Licencia
 
 Pendiente de definir.

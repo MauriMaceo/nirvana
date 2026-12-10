@@ -3,9 +3,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from artificial_nirvana.adapters.config.toml_store import TomlProfileStore
-from artificial_nirvana.config import VoiceCatalog
-from artificial_nirvana.core.models import (
+from nirvana.adapters.config.toml_store import TomlProfileStore
+from nirvana.config import VoiceCatalog
+from nirvana.core.models import (
     AppConfig,
     AssistantProfile,
     LLMSettings,

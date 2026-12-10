@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from artificial_nirvana.core.depth import (
+from nirvana.core.depth import (
     ResponseDepth,
     classify_depth,
     context_limit,
     generation_options,
 )
-from artificial_nirvana.core.models import AssistantProfile
-from artificial_nirvana.core.prompt import build_system_prompt
+from nirvana.core.models import AssistantProfile
+from nirvana.core.prompt import build_system_prompt
 
 
 @pytest.mark.parametrize(

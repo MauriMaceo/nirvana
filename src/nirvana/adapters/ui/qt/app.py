@@ -1,4 +1,4 @@
-"""Ventana principal de Artificial Nirvana con PySide6/Qt 6."""
+"""Ventana principal de Nirvana con PySide6/Qt 6."""
 
 from __future__ import annotations
 
@@ -217,7 +217,7 @@ class MainWindow(QMainWindow):
 
         titles = QVBoxLayout()
         titles.setSpacing(1)
-        title = QLabel("Artificial Nirvana")
+        title = QLabel("Nirvana")
         title.setObjectName("HeaderTitle")
         self._subtitle = QLabel()
         self._subtitle.setObjectName("HeaderSubtitle")
@@ -335,7 +335,7 @@ class MainWindow(QMainWindow):
             f"{name} · Voz: {voice_label} · {config.llm.provider} · "
             f"{config.llm.model}"
         )
-        self.setWindowTitle(f"Artificial Nirvana — {name}")
+        self.setWindowTitle(f"Nirvana — {name}")
         self._chat.set_empty_name(name)
         if hasattr(self, "_header_avatar"):
             self._header_avatar.setText((name[:1] or "N").upper())
@@ -404,7 +404,7 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         tray = QSystemTrayIcon(self._tray_icon(), self)
-        tray.setToolTip("Artificial Nirvana")
+        tray.setToolTip("Nirvana")
 
         menu = QMenu(self)
         show_action = QAction("Mostrar ventana", self)
@@ -538,17 +538,17 @@ class MainWindow(QMainWindow):
             if self._tray is not None:
                 if self._wake_running:
                     self._tray.setToolTip(
-                        "Artificial Nirvana — di "
+                        "Nirvana — di "
                         f"«{config.profile.name}» para escuchar"
                     )
                 else:
-                    self._tray.setToolTip("Artificial Nirvana")
+                    self._tray.setToolTip("Nirvana")
         elif self._wake_running:
             self.assistant.stop_wake_listener()
             self._wake_running = False
             self._wake_word_key = ()
             if self._tray is not None:
-                self._tray.setToolTip("Artificial Nirvana")
+                self._tray.setToolTip("Nirvana")
         else:
             self._wake_dead_ticks = 0
 
@@ -568,7 +568,7 @@ class MainWindow(QMainWindow):
         # En segundo plano no se abre la ventana: se escucha y se responde
         # por voz sin interrumpir lo que el usuario esté haciendo.
         if self._tray is not None and not self.isVisible():
-            self._tray.setToolTip("Artificial Nirvana — te escucho…")
+            self._tray.setToolTip("Nirvana — te escucho…")
             self._set_status("🎤 Te escucho…")
         self._toggle_mic()
 
@@ -890,7 +890,7 @@ class MainWindow(QMainWindow):
                     "para volver o salir."
                 )
             self._tray.showMessage(
-                "Artificial Nirvana",
+                "Nirvana",
                 mensaje,
                 QSystemTrayIcon.MessageIcon.Information,
                 4000,
@@ -928,8 +928,8 @@ class MainWindow(QMainWindow):
 
 def run(assistant: Assistant, *, background: bool = False) -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("Artificial Nirvana")
-    app.setOrganizationName("Artificial Nirvana")
+    app.setApplicationName("Nirvana")
+    app.setOrganizationName("Nirvana")
     app.setStyle("Fusion")
     family = "Segoe UI" if sys.platform == "win32" else "Noto Sans"
     app.setFont(QFont(family, 10))

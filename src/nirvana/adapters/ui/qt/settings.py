@@ -47,7 +47,7 @@ class SettingsDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Ajustes de Artificial Nirvana")
+        self.setWindowTitle("Ajustes de Nirvana")
         self.setModal(True)
         self.setMinimumSize(560, 520)
         self.resize(620, 700)

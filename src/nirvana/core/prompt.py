@@ -1,8 +1,8 @@
 """Construcción del system prompt a partir del perfil y la profundidad.
 
 El prompt no está atado a ningún nombre ni proveedor: recibe el perfil y
-la profundidad del turno, y genera las instrucciones. Así cambiar de
-"Nirvana" a otro nombre, o de proveedor, no toca este módulo.
+la profundidad del turno, y genera las instrucciones. Así cambiar el
+nombre del asistente, o de proveedor, no toca este módulo.
 """
 
 from __future__ import annotations

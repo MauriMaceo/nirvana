@@ -24,7 +24,15 @@ from ...core.models import TTSSettings, Voice
 # Pausa controlada entre frases. Piper suele dejar bastante silencio al
 # final de cada síntesis; recortarlo y añadir un hueco corto evita el
 # efecto de "frases separadas" y suena más natural.
-TTS_GAP_SEG = float(os.getenv("NIRVANA_TTS_GAP", "0.08").strip() or "0.08")
+def _tts_gap() -> float:
+    value = os.getenv("NIRVANA_TTS_GAP", "").strip()
+    try:
+        return max(0.0, float(value or "0.08"))
+    except ValueError:
+        return 0.08
+
+
+TTS_GAP_SEG = _tts_gap()
 TTS_TRIM_REL = 0.02
 TTS_TRIM_MIN = 0.002
 TTS_TRIM_PAD_SEG = 0.025

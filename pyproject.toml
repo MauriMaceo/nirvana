@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "artificial-nirvana"
+name = "nirvana"
 version = "0.1.0"
 description = "Asistente conversacional modular con arquitectura hexagonal"
 readme = "README.md"
@@ -25,13 +25,13 @@ dependencies = [
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-nirvana = "artificial_nirvana.bootstrap:main"
+nirvana = "nirvana.bootstrap:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-artificial_nirvana = ["data/*.toml", "data/icons/*.svg"]
+nirvana = ["data/*.toml", "data/icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

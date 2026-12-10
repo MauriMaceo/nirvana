@@ -1,6 +1,12 @@
 #!/bin/bash
-# Lanzador de Artificial Nirvana
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
+# Lanzador de Nirvana.
+# Funciona dentro del repositorio (scripts/nirvana) y como copia en
+# ~/.local/bin/nirvana. En el segundo caso usa la instalación de ~/nirvana.
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+REPO="$(cd "$(dirname "$SELF")/.." && pwd)"
+if [ ! -f "$REPO/pyproject.toml" ]; then
+    REPO="$HOME/nirvana"
+fi
 cd "$REPO" || exit 1
 source .venv/bin/activate
-PYTHONPATH=src exec python -m artificial_nirvana "$@"
+PYTHONPATH=src exec python -m nirvana "$@"

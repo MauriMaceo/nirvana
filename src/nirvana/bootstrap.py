@@ -65,7 +65,7 @@ def build_assistant(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="nirvana",
-        description="Artificial Nirvana: asistente conversacional modular.",
+        description="Nirvana: asistente conversacional modular.",
     )
     parser.add_argument(
         "--config",
@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except Exception as exc:
         print(
-            f"[Artificial Nirvana] No se pudo iniciar: "
+            f"[Nirvana] No se pudo iniciar: "
             f"{type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         return run(assistant, background=args.background)
     except Exception as exc:
         print(
-            f"[Artificial Nirvana] Error en la interfaz: "
+            f"[Nirvana] Error en la interfaz: "
             f"{type(exc).__name__}: {exc}",
             file=sys.stderr,
         )

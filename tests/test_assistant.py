@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from artificial_nirvana.config import VoiceCatalog
-from artificial_nirvana.core.assistant import Assistant, NullSpeechSink
-from artificial_nirvana.core.models import (
+from nirvana.config import VoiceCatalog
+from nirvana.core.assistant import Assistant, NullSpeechSink
+from nirvana.core.models import (
     AppConfig,
     AssistantProfile,
     LLMSettings,
