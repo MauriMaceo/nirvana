@@ -17,32 +17,33 @@ ritmo real del usuario; la lógica pura se prueba antes de tocar el adaptador ST
 - [x] UI Qt 6: chat, streaming, bandeja (D1)
 - [x] Config TOML atómica, 0600 (D7)
 - [x] Profundidad adaptativa en núcleo (D2)
-- [x] Suite de 88 tests verde localmente y en CI
+- [x] Suite de 106 tests verde localmente y en CI
 - [x] Auditoría de ambigüedades sobre `f63d54e` (A1–A8 resueltas)
 - [x] Decisiones D9–D12 tomadas
 - [x] Fase 0 — Estabilización: docs versionados, CI, `default_state_dir()` y
       cableado en `bootstrap.py`
+- [x] Fase 1.1 — `core/pause.py`: `PauseCalibrator` puro, ventana 32, p80,
+      clamp [1.2, 1.8] (18 tests)
 
 ## En curso
-- [ ] Fase 1: `core/pause.py` con `PauseCalibrator` puro + tests unitarios
+- [ ] Fase 1.2: `state_store.py` con load/save atómico de `stt_pause.json`
 
 ## Siguiente (orden estricto, no paralelizar)
 
 ### Fase 1 — Autocalibración (2–3 días)
-1. `core/pause.py`: `PauseCalibrator` puro, ventana 32, p80, clamp [1.2, 1.8]
-2. `state_store.py`: load/save atómico de `stt_pause.json`
-3. Integrar en `adapters/stt/local.py`: sonda 0.25 s, muestreo, `doubt_seconds()`
-4. Mostrar valor calibrado en Ajustes (solo lectura)
+1. `state_store.py`: load/save atómico de `stt_pause.json`
+2. Integrar en `adapters/stt/local.py`: sonda 0.25 s, muestreo, `doubt_seconds()`
+3. Mostrar valor calibrado en Ajustes (solo lectura)
 
 ### Fase 2 — Multi-proveedor (3–5 días)
-5. `adapters/llm/openai_compat.py`: Bearer + `base_url`, streaming
-6. Registro `provider → fábrica` en `bootstrap.py`
-7. UI: selector + campo `base_url`
-8. Retirar hack `groq+base_url` (deuda de `CONTEXT.md` §5)
+4. `adapters/llm/openai_compat.py`: Bearer + `base_url`, streaming
+5. Registro `provider → fábrica` en `bootstrap.py`
+6. UI: selector + campo `base_url`
+7. Retirar hack `groq+base_url` (deuda de `CONTEXT.md` §5)
 
 ### Fase 3 — Robustez (2 días)
-9. Reintentos pre-primer-token con clasificación 429/5xx (D12)
-10. Cancelación independiente de recepción de tokens
+8. Reintentos pre-primer-token con clasificación 429/5xx (D12)
+9. Cancelación independiente de recepción de tokens
 
 ## Bloqueado por
 Nada. Fase 1 puede empezar ya: persistencia, esquema y estimador están decididos

@@ -29,7 +29,7 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
 - **Icono de bandeja** para mostrar/ocultar, escuchar, activar el modo
   automático y salir.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
-- **88 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
+- **106 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
 Para el estado detallado, las decisiones tomadas y lo que sigue, consulta:
 
@@ -374,8 +374,9 @@ acumulan todos los segmentos para no perder lo ya reconocido, y el recorte
 conserva las pausas internas. Si la transcripción de Vosk parece pobre para
 la duración del audio, se usa NeMo para evitar entender mal.
 
-La autocalibración de esta pausa está diseñada pero todavía no implementada;
-el detalle vive en [`CONTEXT.md`](CONTEXT.md) y [`ROADMAP.md`](ROADMAP.md).
+La lógica de autocalibración ya existe en `core/pause.py`, pero todavía no
+está conectada al STT: la pausa efectiva sigue siendo fija. El detalle vive en
+[`CONTEXT.md`](CONTEXT.md) y [`ROADMAP.md`](ROADMAP.md).
 
 ### Pausas al hablar
 

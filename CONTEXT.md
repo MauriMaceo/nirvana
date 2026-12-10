@@ -73,7 +73,7 @@ la historia desde cero.
   variantes para el nombre del asistente.
 - **Cierre a bandeja** en lugar de terminar la app.
 - **Configuración TOML** atómica y `0600`.
-- **88 tests** pasando en local y en CI, con UI probada en offscreen.
+- **106 tests** pasando en local y en CI, con UI probada en offscreen.
 - **CI** en GitHub Actions: `pytest` con Python 3.13 y modo offscreen.
 
 ### Evidencia manual reciente
@@ -86,7 +86,8 @@ la historia desde cero.
 
 ### Lo que no está hecho
 
-- Autocalibración de la pausa de duda (diseñada, no implementada).
+- Autocalibración de la pausa: lógica pura lista (`core/pause.py`); faltan
+  persistencia e integración con el STT.
 - Adaptador OpenAI-compatible, Anthropic o Gemini.
 - Registro de proveedores y UI multi-proveedor.
 - Reintentos/backoff ante 429/5xx.
@@ -337,7 +338,8 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Sin reintentos**: un 429 corta el turno; la UI muestra el error.
 - **Un solo proveedor**: no se puede probar OpenAI/Claude/Gemini desde
   Ajustes.
-- **Autocalibración pendiente**: el endpointing actual es fijo.
+- **Autocalibración sin cablear**: `PauseCalibrator` ya existe, pero el STT
+  sigue usando la pausa fija de 1.5 s.
 - **TTS**: el hueco de 80 ms es global; no se adapta a puntuación ni a
   prosodia.
 - **STT**: palabras de una sílaba y ruido de fondo siguen siendo difíciles.

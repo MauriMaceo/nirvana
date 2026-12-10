@@ -30,13 +30,16 @@ No objetivos por ahora: multiusuario, sincronización en la nube, app móvil.
 
 Criterios de aceptación:
 
-- [ ] `core/pause.py` con lógica pura y tests unitarios.
+- [x] `core/pause.py` con lógica pura y tests unitarios (18 tests).
 - [ ] El adaptador STT usa `doubt_seconds()` y registra muestras.
 - [ ] La sonda solo se activa en modo duda; no añade latencia a turnos
       normales.
 - [ ] `W` se mantiene en `[1.2, 1.8]` y no oscila.
 - [ ] Estado persistido en `~/.local/state/nirvana/stt_pause.json`.
 - [ ] Tests con pausas simuladas de 0.9, 1.4 y 1.7 s.
+
+**Estado:** lógica pura lista (`PauseCalibrator`, 18 tests). Siguiente:
+persistencia (`state_store.py`), integración STT y valor en Ajustes.
 
 **Riesgo:** añadir latencia en turnos que ya terminaban. Mitigación: sonda
 corta, solo en modo duda, y medición antes/después.
