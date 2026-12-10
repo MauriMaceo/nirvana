@@ -10,7 +10,7 @@ from .adapters.config.toml_store import TomlProfileStore
 from .adapters.llm.groq import GroqChatModel
 from .adapters.stt.local import LocalSTT
 from .adapters.tts.piper import PiperTTS
-from .config import VoiceCatalog, default_voices_dir
+from .config import VoiceCatalog, default_state_dir, default_voices_dir
 from .core.assistant import Assistant
 from .core.models import AppConfig, Voice
 
@@ -40,6 +40,15 @@ def build_assistant(
     enable_stt: bool = True,
 ) -> Assistant:
     """Crea la sesión completa lista para usar."""
+    try:
+        # Fase 1 usará este directorio para stt_pause.json (D9 en CONTEXT.md).
+        default_state_dir()
+    except Exception as exc:
+        print(
+            f"[Nirvana] No se pudo crear el directorio de estado: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
     store = TomlProfileStore(config_path)
     config = store.load()
     catalog = VoiceCatalog.default()

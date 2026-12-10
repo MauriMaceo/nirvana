@@ -68,6 +68,19 @@ def default_data_dir() -> Path:
     return Path(user_data_dir(APP_ID))
 
 
+def default_state_dir() -> Path:
+    """Directorio de estado mutable de Nirvana (ver D9 en CONTEXT.md).
+
+    Linux: respeta XDG_STATE_HOME; por defecto ~/.local/state/nirvana/.
+    Se crea con permisos 0700 si no existe.
+    """
+    state_home = os.environ.get("XDG_STATE_HOME")
+    base = Path(state_home) if state_home else Path.home() / ".local" / "state"
+    path = base / APP_ID
+    path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return path
+
+
 def load_environment() -> None:
     """Carga el ``.env`` del proyecto sin pisar variables ya definidas."""
     global _ENV_LOADED

@@ -109,3 +109,28 @@ file = "m-en.onnx"
     assert catalog.choose(AssistantProfile(gender="male")).id == "m-es"
     assert catalog.choose(AssistantProfile(voice_id="f-es")).id == "f-es"
     assert catalog.choose(AssistantProfile(language="en")).id == "m-en"
+
+
+def test_default_state_dir_creates_with_0700(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    from nirvana.config import default_state_dir
+    path = default_state_dir()
+    assert path == tmp_path / "nirvana"
+    assert path.exists()
+    assert (path.stat().st_mode & 0o777) == 0o700
+
+
+def test_default_state_dir_respects_xdg(tmp_path, monkeypatch):
+    custom = tmp_path / "custom_state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(custom))
+    from nirvana.config import default_state_dir
+    path = default_state_dir()
+    assert path == custom / "nirvana"
+
+
+def test_default_state_dir_idempotent(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    from nirvana.config import default_state_dir
+    a = default_state_dir()
+    b = default_state_dir()
+    assert a == b
