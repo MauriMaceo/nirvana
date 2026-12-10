@@ -29,7 +29,7 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
 - **Icono de bandeja** para mostrar/ocultar, escuchar, activar el modo
   automático y salir.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
-- **85 tests** del núcleo, adaptadores y UI en modo offscreen.
+- **88 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
 Para el estado detallado, las decisiones tomadas y lo que sigue, consulta:
 

@@ -73,7 +73,8 @@ la historia desde cero.
   variantes para el nombre del asistente.
 - **Cierre a bandeja** en lugar de terminar la app.
 - **Configuración TOML** atómica y `0600`.
-- **85 tests** pasando y UI probada en offscreen.
+- **88 tests** pasando en local y en CI, con UI probada en offscreen.
+- **CI** en GitHub Actions: `pytest` con Python 3.13 y modo offscreen.
 
 ### Evidencia manual reciente
 
@@ -174,8 +175,8 @@ la instalación y el soporte.
 Ambas rutas salen de helpers en `config.py`; ningún módulo compone paths a mano.
 
 **Por qué:** XDG. `default_data_dir()` existía pero era código muerto y apuntaba
-a `user_data_dir`; ahora se documenta, se usa desde `bootstrap.py` y convive con
-`default_state_dir()`.
+a `user_data_dir`; ahora se documenta como base de datos inmutables y convive
+con `default_state_dir()`.
 
 ### D10. "Perfil" = `AppConfig.assistant`
 
@@ -344,10 +345,11 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Persistencia**: las conversaciones se pierden al cerrar.
 - **Empaquetado**: no hay instalador ni AppImage/deb.
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
-- **Sin CI**: 85 tests solo corren localmente. Fase 0 los pone en GitHub Actions.
+- **CI parcial**: GitHub Actions solo ejecuta `pytest`; no corre `compileall` ni lint.
 - **Hack groq+base_url** sin fecha de retirada (ver §5).
 - **Cancelación depende de recibir token**: con red bloqueada dura hasta timeout=60 s.
-- **`default_data_dir()` era código muerto**; ahora documentado y usado.
+- **`default_data_dir()`**: documentado, pero todavía no se invoca directamente;
+  las rutas de datos se resuelven en `default_voices_dir()` y `default_catalog_path()`.
 
 ---
 

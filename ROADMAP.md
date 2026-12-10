@@ -48,7 +48,7 @@ pueden elegir desde Ajustes.
 
 Criterios de aceptación:
 
-- [ ] `adapters/llm/openai_compatible.py` con `stream` y `complete`.
+- [ ] `adapters/llm/openai_compat.py` con `stream` y `complete`.
 - [ ] Registro de proveedores en `bootstrap.py` (`provider → fábrica`).
 - [ ] Configuración de `base_url`, modelo y clave por proveedor.
 - [ ] UI de Ajustes con proveedor, modelo y `base_url`.
@@ -65,6 +65,13 @@ proveedor y reintento sin parámetros no soportados.
 ---
 
 ## Recién completado
+
+### 0. Estabilización (Fase 0)
+
+- [x] `CONTEXT.md` y `LEVELUP.md` versionados.
+- [x] CI en GitHub Actions: `pytest` offscreen con Python 3.13.
+- [x] `default_state_dir()` con XDG, creación `0700` y tests.
+- [x] `bootstrap.py` crea el directorio de estado al arrancar.
 
 ### 3. Instalación reproducible y autónoma
 
@@ -86,9 +93,12 @@ Criterios de aceptación:
 
 ### 4. Robustez del proveedor
 
-- Reintentos con backoff exponencial para 429/5xx.
+- Reintentos solo antes del primer token (D12): 429 con backoff 1/2/4 s
+  (máx 3); 5xx con backoff 1/2 s (máx 2).
+- Después del primer token: cancelar con aviso, nunca reintentar.
 - Respetar `Retry-After`.
-- Timeouts configurables y cancelación limpia del stream.
+- Timeouts configurables y cancelación limpia del stream, sin depender de
+  recibir tokens.
 - Errores amigables en la UI.
 
 ### 5. Presupuesto de contexto
