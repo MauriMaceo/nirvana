@@ -22,7 +22,8 @@ la historia desde cero.
 | `APP_ID` | `nirvana` |
 | Asistente por defecto | **Nirvana** (configurable) |
 | Configuración | `~/.config/nirvana/config.toml` |
-| Estado futuro | `~/.local/state/nirvana/` |
+| Estado | `~/.local/state/nirvana/` (helper `default_state_dir()`, ver D9) |
+| Datos | `~/.local/share/nirvana/` (voces y modelos; `default_data_dir()`) |
 | Variables de entorno | `NIRVANA_*` |
 
 ### Por qué Nirvana
@@ -166,6 +167,43 @@ identidad no depende de él.
 **Por qué:** evita confusión entre marca, producto y persona, y simplifica
 la instalación y el soporte.
 
+### D9. Separación data / state
+
+`~/.local/share/nirvana/` guarda datos inmutables (voces Piper, modelos Vosk/NeMo).
+`~/.local/state/nirvana/` guarda estado mutable (pausa calibrada, futuras sesiones).
+Ambas rutas salen de helpers en `config.py`; ningún módulo compone paths a mano.
+
+**Por qué:** XDG. `default_data_dir()` existía pero era código muerto y apuntaba
+a `user_data_dir`; ahora se documenta, se usa desde `bootstrap.py` y convive con
+`default_state_dir()`.
+
+### D10. "Perfil" = `AppConfig.assistant`
+
+No hay multiusuario. `AssistantProfile` (name, language, gender, voice_id) vive
+dentro de `AppConfig`. Cuando se diga "por perfil", significa "por instalación".
+
+**Por qué:** el código ya lo resuelve así (`models.py:68-75`, `ports.py:100-112`).
+Introducir una entidad nueva sin segundo usuario sería deuda sin retorno.
+
+### D11. Wake word es capacidad de Vosk (ciclo actual)
+
+`wake_supported` y `start_wake_listener` son contrato duck-typed del adaptador STT
+(`adapters/stt/local.py`). No hay puerto `WakeWordDetector`. Se revisa si aparece
+un segundo motor STT.
+
+**Por qué:** un puerto con una implementación no paga su coste. Pero el contrato
+queda escrito aquí, no en `getattr` silencioso (`assistant.py:86-126`).
+
+### D12. Reintentos solo antes del primer token
+
+Antes del primer token: `429` → backoff 1/2/4 s (máx 3); `5xx` → backoff 1/2 s
+(máx 2). Después del primer token: cancelar turno con aviso, no reintentar.
+Cancelación independiente de recepción de tokens.
+
+**Por qué:** reintentar tras emitir duplica salida. `groq.py:139-147` ya reintenta
+antes del primer token para `reasoning_effort`; extender esa política, no inventar
+otra.
+
 ---
 
 ## 4. Diseño pendiente: autocalibración de la pausa
@@ -222,8 +260,15 @@ return round(W, 2)
 - p80 prioriza no cortar.
 - Banda muerta de 0.05 s para evitar oscilación.
 - Sin muestras, se queda en 1.5 s.
-- Persistencia propuesta: `~/.local/state/nirvana/stt_pause.json`, atómica y
-  `0600`, guardada cada 5 turnos o al cerrar.
+
+### Persistencia (decidido)
+
+- Ruta: `~/.local/state/nirvana/stt_pause.json`
+- Esquema: `{version: 1, language: "es", W: 1.5, samples: [float, ...]}`
+- Escritura atómica, `0600`, cada 5 turnos o al cerrar.
+- Al cargar: si falta, corrupto o `version` desconocida → `W = 1.5`, `samples = []`.
+- `NIRVANA_STT_PAUSA` queda como override manual (gana sobre el calibrado).
+- Keyear por `AppConfig.assistant.language` (ver D10).
 
 ### Integración prevista
 
@@ -232,14 +277,12 @@ return round(W, 2)
   `calibrator.doubt_seconds()`.
 - `bootstrap.py`: carga/guarda estado.
 
-### Preguntas abiertas
+### Preguntas cerradas
 
-- ¿Sonda de 0.25 s o 0.20 s? La primera es más tolerante; la segunda añade
-  menos latencia.
-- ¿Añadir una señal de “corte probable” si el usuario vuelve a hablar muy
-  rápido después de un turno? Sería una fase 2.
-- ¿Persistir por idioma, por perfil o por instalación?
-- ¿Mostrar el valor calibrado en Ajustes o dejarlo interno?
+- Sonda 0.25 s (suficiente para dos bloques de Vosk).
+- Persistencia por idioma, no por perfil.
+- Valor calibrado visible en Ajustes: sí, solo lectura.
+- Señal de "corte probable": fase 2, no ahora.
 
 ---
 
@@ -256,7 +299,7 @@ return round(W, 2)
 | Google Gemini | ❌ Sin adaptador |
 | OpenRouter, DeepSeek, Mistral, Together, Fireworks | ⚠️ OpenAI-compatible, sin cablear |
 | Ollama, vLLM, LM Studio | ⚠️ OpenAI-compatible, sin cablear |
-| Azure OpenAI | ❌ Sin endpoint/deployment/api-version |
+| Azure OpenAI | ❌ Fuera de alcance (requiere api-key + api-version + deployment) |
 
 ### Qué falta
 
@@ -277,6 +320,13 @@ Evitar LiteLLM como dependencia principal salvo que el mantenimiento de
 adaptadores se vuelva caro: añade peso y menos control sobre streaming,
 errores y parámetros.
 
+### Deuda aceptada: hack groq + base_url
+
+`bootstrap.py:27-34` reenvía `base_url` al SDK Groq. Funciona para endpoints
+OpenAI-compatibles con `Authorization: Bearer` (OpenRouter, DeepSeek, Mistral,
+Together, Fireworks, Ollama, vLLM, LM Studio). No funciona para Azure.
+Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
+
 ---
 
 ## 6. Deuda técnica y riesgos
@@ -294,25 +344,20 @@ errores y parámetros.
 - **Persistencia**: las conversaciones se pierden al cerrar.
 - **Empaquetado**: no hay instalador ni AppImage/deb.
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
+- **Sin CI**: 85 tests solo corren localmente. Fase 0 los pone en GitHub Actions.
+- **Hack groq+base_url** sin fecha de retirada (ver §5).
+- **Cancelación depende de recibir token**: con red bloqueada dura hasta timeout=60 s.
+- **`default_data_dir()` era código muerto**; ahora documentado y usado.
 
 ---
 
 ## 7. Preguntas abiertas para las próximas decisiones
 
-1. **Proveedor siguiente**: ¿OpenAI-compatible genérico o integración
-   específica con OpenAI? Recomendación: genérico.
-2. **Persistencia**: ¿SQLite ahora o después de multi-proveedor? SQLite
-   desbloquea historial y ajustes, pero añade migraciones.
-3. **Herramientas/MCP**: ¿KiCad primero o un agente genérico? Requiere
+1. **Herramientas/MCP**: ¿KiCad primero o un agente genérico? Requiere
    diseño de permisos y confirmación humana.
-4. **Modelos locales**: ¿Ollama/vLLM como OpenAI-compatible o adaptador
+2. **Modelos locales**: ¿Ollama/vLLM como OpenAI-compatible o adaptador
    propio? Recomendación: OpenAI-compatible.
-5. **Autocalibración**: ¿MVP con sonda o esperar a tener datos reales?
-   Recomendación: MVP con sonda y persistencia.
-6. **Nombre del asistente**: ¿mantener Nirvana por defecto o pedir un nombre
-   en el primer arranque? Recomendación: mantener Nirvana y permitir
-   cambiarlo en Ajustes.
-7. **Empaquetado**: ¿PyInstaller, AppImage, deb o los tres? Depende del
+3. **Empaquetado**: ¿PyInstaller, AppImage, deb o los tres? Depende del
    usuario objetivo.
 
 ---
