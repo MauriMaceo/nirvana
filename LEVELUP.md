@@ -62,13 +62,12 @@ Estado: [#         ] 10%
 
 ## Fase 4 — Empaquetado multisistema (.exe + .deb)
 
-Estado: [######    ] 60%
+Estado: [#######   ] 70%
 
 - Lanzadores multiplataforma y entry point `nirvana` con package-data
   declarado (hecha)
 - Rutas de config/state/data vía `platformdirs` y respaldos de TTS en
-  Windows (parcial: config/data con `platformdirs` y respaldos de TTS en
-  Windows; state pendiente de T3)
+  Windows (hecha)
 - Spike de viabilidad: PyInstaller onedir con PySide6, vosk, sherpa-onnx
   y piper-tts; inventario de hooks y binarios; tamaño estimado (informe)
   (hecha)
@@ -77,12 +76,16 @@ Estado: [######    ] 60%
 - Specs de PyInstaller por OS con hooks/exclusiones validadas y build
   local Linux con smokes (hecha)
 - Resolutor de rutas de modelos y voces por plataforma, sin depender de
-  `find_project_root()` en binario congelado
+  `find_project_root()` en binario congelado (parcial: `default_state_dir`
+  con `platformdirs`; backend Windows `vosk`; falta resolver modelos/voces y
+  manifiesto/descargador T7)
 - Licencia MIT y `THIRD_PARTY.md` (hecha)
 - Descarga de modelos en primer arranque con verificación de checksum;
   Vosk small-es incluido si el tamaño lo permite
 - STT en Windows: Vosk por defecto; NeMo/sherpa opcional descargable
-- Retirada de los modelos Parakeet sin uso del repositorio
+  (parcial: backend por defecto `vosk`; descarga opcional pendiente de T7)
+- Retirada de los modelos Parakeet sin uso del repositorio (hecha; carpetas
+  en `models/` ignoradas por Git y eliminadas del árbol local)
 - Instalador Windows: PyInstaller onedir + Inno Setup
   (parcial: .iss escrito, compilación pendiente T10)
 - Paquete `.deb` para Linux con entrada de escritorio

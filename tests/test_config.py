@@ -120,6 +120,17 @@ def test_default_state_dir_creates_with_0700(tmp_path, monkeypatch):
     assert (path.stat().st_mode & 0o777) == 0o700
 
 
+def test_default_state_dir_falls_back_to_home_without_xdg(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from nirvana.config import default_state_dir
+    path = default_state_dir()
+    assert path == tmp_path / ".local" / "state" / "nirvana"
+    assert path.is_dir()
+
+
 def test_default_state_dir_respects_xdg(tmp_path, monkeypatch):
     custom = tmp_path / "custom_state"
     monkeypatch.setenv("XDG_STATE_HOME", str(custom))

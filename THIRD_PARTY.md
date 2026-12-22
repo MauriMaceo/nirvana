@@ -13,7 +13,7 @@ legible para redistribución.
 | python-dotenv | Carga opcional de `.env` en desarrollo | BSD-3-Clause | pypi.org/project/python-dotenv |
 | piper-tts | Síntesis de voz local | MIT | github.com/rhasspy/piper |
 | espeak-ng (datos/NG en el wheel de piper) | Backend fonético de Piper | GPL-3.0-or-later | github.com/espeak-ng/espeak-ng |
-| sherpa-onnx | Motor NeMo/parakeet offline | Apache-2.0 | github.com/k2-fsa/sherpa-onnx |
+| sherpa-onnx | Motor NeMo/offline | Apache-2.0 | github.com/k2-fsa/sherpa-onnx |
 | onnxruntime | Runtime ONNX de sherpa/piper | MIT | github.com/microsoft/onnxruntime |
 | vosk | STT offline | Apache-2.0 | alphacephei.com/vosk |
 | sounddevice + PortAudio | Captura y salida de audio | MIT | python-sounddevice |

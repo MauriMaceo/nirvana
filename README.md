@@ -203,7 +203,7 @@ Todas usan el prefijo `NIRVANA_`.
 | `NIRVANA_GROQ_API_KEY` / `GROQ_API_KEY` | Clave de Groq |
 | `NIRVANA_MAX_TOKENS` | Tokens por llamada |
 | `NIRVANA_MAX_CONT` | Continuaciones máximas |
-| `NIRVANA_STT_BACKEND` | `hibrido`, `vosk`, `es`, `parakeet` |
+| `NIRVANA_STT_BACKEND` | `hibrido` (por defecto fuera de Windows), `vosk` (por defecto en Windows), `es` |
 | `NIRVANA_STT_SILENCIO` | Silencio de fin de turno (0.8 s) |
 | `NIRVANA_STT_PAUSA` | Espera extra si la frase queda a medias (1.5 s) |
 | `NIRVANA_STT_SILENCIO_INICIAL` | Tiempo para empezar a hablar (4 s) |
@@ -284,6 +284,7 @@ rm sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2
 ```
 
 Si solo instalas Vosk, la app funciona igualmente usando Vosk para todo.
+En Windows el backend por defecto es `vosk`; en Linux y macOS es `hibrido`.
 El backend híbrido elige motor según duración y número de palabras.
 
 ---

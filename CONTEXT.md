@@ -23,7 +23,7 @@ la historia desde cero.
 | `APP_ID` | `nirvana` |
 | Asistente por defecto | **Nirvana** (configurable) |
 | Configuración | `~/.config/nirvana/config.toml` |
-| Estado | `~/.local/state/nirvana/` (helper `default_state_dir()`, ver D9) |
+| Estado | `~/.local/state/nirvana/` en Linux; `%LOCALAPPDATA%\nirvana\` en Windows (helper `default_state_dir()`, ver D9) |
 | Datos | `~/.local/share/nirvana/` (voces y modelos; `default_data_dir()`) |
 | Variables de entorno | `NIRVANA_*` |
 
@@ -139,6 +139,8 @@ la instalación y el soporte.
 `~/.local/share/nirvana/` guarda datos inmutables (voces Piper, modelos Vosk/NeMo).
 `~/.local/state/nirvana/` guarda estado mutable (pausa calibrada, futuras sesiones).
 Ambas rutas salen de helpers en `config.py`; ningún módulo compone paths a mano.
+`default_state_dir()` delega en `platformdirs.user_state_dir(APP_ID)`: respeta
+`XDG_STATE_HOME` en Linux y resuelve `%LOCALAPPDATA%\nirvana\` en Windows.
 
 **Por qué:** XDG. `default_data_dir()` existía pero era código muerto y apuntaba
 a `user_data_dir`; ahora se documenta como base de datos inmutables y convive
@@ -189,10 +191,10 @@ paso, pero su viabilidad se comprueba ya con un spike de informe.
 
 ### D14. STT por plataforma
 
-- Windows: **Vosk es el motor por defecto**; NeMo/sherpa queda opcional y
-  descargable.
-- Los modelos Parakeet presentes en `models/` sin uso se retiran del
-  repositorio.
+- Windows: **Vosk es el motor por defecto** (`LocalSTT`); NeMo/sherpa queda
+  opcional y descargable.
+- Los modelos Parakeet sin uso y el backend `parakeet` se retiraron del
+  repositorio (T4).
 
 **Por qué:** sherpa-onnx añade binarias nativas y peso al instalador de
 Windows; Vosk cubre el caso común y NeMo se reserva para quien lo pida. Los
@@ -362,9 +364,9 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
   `reasoning_effort`.
 - **Un solo proveedor**: no se puede probar OpenAI/Claude/Gemini desde
   Ajustes.
-- **Autocalibración integrada; falta UI**: el STT ya carga muestras, usa
-  `doubt_seconds()` en el endpointing y persiste por lote y al cerrar;
-  queda exponer el valor calibrado en Ajustes (solo lectura).
+- **Autocalibración integrada y visible**: el STT carga muestras, usa
+  `doubt_seconds()` en el endpointing y persiste por lote y al cerrar; Ajustes
+  muestra el valor calibrado en modo solo lectura.
 - **Modelos resueltos desde la raíz del repo**: `stt_model_paths()` depende
   de `find_project_root()`; en un binario congelado no hay raíz y hay que
   resolver por plataforma (prerrequisito de D13).
@@ -375,9 +377,10 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Persistencia**: las conversaciones se pierden al cerrar.
 - **Empaquetado**: existen `debian/`, `packaging/linux/`, `packaging/win/`,
   `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. Siguen
-  pendientes T3 (resolutor de rutas), T4 (retirada de Parakeet), T7/T8
-  (manifiesto + descargador y UI), validación real en runners (T10) y cierre
-  documental (T11).
+  pendientes T3 (resolutor de rutas de modelos/voces; `default_state_dir` con
+  `platformdirs` y backend Windows `vosk` ya hechos), T7/T8 (manifiesto +
+  descargador y UI), validación real en runners (T10) y cierre documental
+  (T11).
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
 - **CI parcial**: `test.yml` ejecuta pytest; `build.yml` (T10) añade la matriz
   Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,

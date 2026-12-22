@@ -13,6 +13,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -77,10 +78,15 @@ PROBE_MIN_EXTRA_SEG = float(
 PAUSA_MUESTRA_MIN = float(_env("NIRVANA_STT_PAUSA_MIN", default="0.5"))
 PAUSA_MUESTRA_MAX = float(_env("NIRVANA_STT_PAUSA_MAX", default="3.0"))
 PERSIST_EVERY_DEFAULT = 5
-BACKEND_DEFAULT = _env(
-    "NIRVANA_STT_BACKEND", default="hibrido"
-).lower()
 DEBUG = _env("DEBUG_STT", default="0") == "1"
+
+
+def _default_backend() -> str:
+    #//Override por entorno; en Windows Vosk por defecto (D14)//
+    override = _env("NIRVANA_STT_BACKEND")
+    if override:
+        return override.lower()
+    return "vosk" if sys.platform.startswith("win") else "hibrido"
 
 # Si el usuario se queda a medias (conectores, muletillas o texto aún
 # escaso), se le da una pausa más larga antes de cerrar el turno. Así puede
@@ -224,7 +230,7 @@ class LocalSTT:
         default_vosk, default_nemo = stt_model_paths()
         self._vosk_dir = Path(vosk_model) if vosk_model else default_vosk
         self._nemo_dir = Path(nemo_model) if nemo_model else default_nemo
-        self._backend = (backend or BACKEND_DEFAULT).strip().lower()
+        self._backend = (backend or _default_backend()).strip().lower()
         self._silence = silence_seconds
         self._pause_silence = pause_seconds
         self._initial_silence = initial_silence_seconds
@@ -336,7 +342,7 @@ class LocalSTT:
                     self.vosk = self._cargar_vosk()
                 except Exception as exc:
                     errores.append(f"Vosk: {exc}")
-            if self._backend in ("hibrido", "auto", "es", "parakeet"):
+            if self._backend in ("hibrido", "auto", "es"):
                 try:
                     self.sherpa = self._cargar_sherpa(self._nemo_dir)
                 except Exception as exc:

@@ -29,6 +29,42 @@ def make_wake(assistant_name: str = "Nirvana", words=None) -> LocalSTT:
     return stt
 
 
+def test_backend_default_linux_es_hibrido(tmp_path, monkeypatch):
+    monkeypatch.delenv("NIRVANA_STT_BACKEND", raising=False)
+    monkeypatch.setattr(stt_local.sys, "platform", "linux")
+    stt = LocalSTT(
+        "Nirvana",
+        state_path=tmp_path / "pause.json",
+        vosk_model=tmp_path / "vosk",
+        nemo_model=tmp_path / "nemo",
+    )
+    assert stt._backend == "hibrido"
+
+
+def test_backend_default_windows_es_vosk(tmp_path, monkeypatch):
+    monkeypatch.delenv("NIRVANA_STT_BACKEND", raising=False)
+    monkeypatch.setattr(stt_local.sys, "platform", "win32")
+    stt = LocalSTT(
+        "Nirvana",
+        state_path=tmp_path / "pause.json",
+        vosk_model=tmp_path / "vosk",
+        nemo_model=tmp_path / "nemo",
+    )
+    assert stt._backend == "vosk"
+
+
+def test_backend_entorno_gana_sobre_plataforma(tmp_path, monkeypatch):
+    monkeypatch.setenv("NIRVANA_STT_BACKEND", "es")
+    monkeypatch.setattr(stt_local.sys, "platform", "win32")
+    stt = LocalSTT(
+        "Nirvana",
+        state_path=tmp_path / "pause.json",
+        vosk_model=tmp_path / "vosk",
+        nemo_model=tmp_path / "nemo",
+    )
+    assert stt._backend == "es"
+
+
 def test_normaliza_texto():
     assert _normalizar_texto("¿Nirvana?") == "nirvana"
     assert _normalizar_texto("  OYE   Nirvana!! ") == "oye nirvana"

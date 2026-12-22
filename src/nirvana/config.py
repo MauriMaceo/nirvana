@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from platformdirs import user_config_dir, user_data_dir
+from platformdirs import user_config_dir, user_data_dir, user_state_dir
 
 from . import APP_ID
 from .core.models import AssistantProfile, LLMSettings, Voice
@@ -77,11 +77,9 @@ def default_state_dir() -> Path:
     """Directorio de estado mutable de Nirvana (ver D9 en CONTEXT.md).
 
     Linux: respeta XDG_STATE_HOME; por defecto ~/.local/state/nirvana/.
-    Se crea con permisos 0700 si no existe.
+    Windows: %LOCALAPPDATA%\nirvana. Se crea con permisos 0700 si no existe.
     """
-    state_home = os.environ.get("XDG_STATE_HOME")
-    base = Path(state_home) if state_home else Path.home() / ".local" / "state"
-    path = base / APP_ID
+    path = Path(user_state_dir(APP_ID))
     path.mkdir(parents=True, mode=0o700, exist_ok=True)
     return path
 
