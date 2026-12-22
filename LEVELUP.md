@@ -1,63 +1,119 @@
-# LEVELUP.md — Posición en el roadmap
+# LEVELUP — Nirvana
 
 Última actualización: 2026-12-09
-Commit de referencia: 2199ed7
+Commit de referencia: 7c03b68
 
-> Vista de posición. Para el porqué de cada decisión, ver `CONTEXT.md`.
-> Este archivo cambia cuando avanza un hito o cambia la prioridad.
+> Progreso del proyecto por fases. Las decisiones y su porqué viven en
+> `CONTEXT.md`; la instalación y el uso, en `README.md`.
+> Los porcentajes miden solo el trabajo de cada fase; el estado de otras
+> fases no resta.
 
-## Fase actual
-**Fase 1 — Autocalibración (2–3 días).** Fase 0 cerrada: CI, docs versionados,
-helper de estado y cableado en `bootstrap.py`. Ahora toca que `W` se adapte al
-ritmo real del usuario; la lógica pura se prueba antes de tocar el adaptador STT.
+## Fase 0 — Estabilización
 
-## Hecho
-- [x] STT híbrido Vosk + NeMo (D3)
-- [x] TTS Piper continuo, recorte + 80 ms (D5)
-- [x] UI Qt 6: chat, streaming, bandeja (D1)
-- [x] Config TOML atómica, 0600 (D7)
-- [x] Profundidad adaptativa en núcleo (D2)
-- [x] Suite de 106 tests verde localmente y en CI
-- [x] Auditoría de ambigüedades sobre `f63d54e` (A1–A8 resueltas)
-- [x] Decisiones D9–D12 tomadas
-- [x] Fase 0 — Estabilización: docs versionados, CI, `default_state_dir()` y
-      cableado en `bootstrap.py`
-- [x] Fase 1.1 — `core/pause.py`: `PauseCalibrator` puro, ventana 32, p80,
-      clamp [1.2, 1.8] (18 tests)
+Estado: [##########] 100%
 
-## En curso
-- [ ] Fase 1.2: `state_store.py` con load/save atómico de `stt_pause.json`
+- Documentación viva versionada: CONTEXT.md y LEVELUP.md (hecha)
+- CI en GitHub Actions: pytest offscreen con Python 3.13 (hecha)
+- `default_state_dir()` con XDG, creación 0700 y tests (hecha)
+- `bootstrap.py` crea el directorio de estado al arrancar (hecha)
+- Instalación reproducible en `~/nirvana`, paquete editable y lanzadores
+  multiplataforma (`scripts/nirvana`, `.desktop`, `.bat`) (hecha)
 
-## Siguiente (orden estricto, no paralelizar)
+## Fase 1 — Pipeline de voz natural (autocalibración de la pausa)
 
-### Fase 1 — Autocalibración (2–3 días)
-1. `state_store.py`: load/save atómico de `stt_pause.json`
-2. Integrar en `adapters/stt/local.py`: sonda 0.25 s, muestreo, `doubt_seconds()`
-3. Mostrar valor calibrado en Ajustes (solo lectura)
+Estado: [#####     ] 60%
 
-### Fase 2 — Multi-proveedor (3–5 días)
-4. `adapters/llm/openai_compat.py`: Bearer + `base_url`, streaming
-5. Registro `provider → fábrica` en `bootstrap.py`
-6. UI: selector + campo `base_url`
-7. Retirar hack `groq+base_url` (deuda de `CONTEXT.md` §5)
+- STT híbrido Vosk + NeMo con endpointing tolerante (hecha)
+- TTS Piper continuo: recorte de silencios, hueco de 80 ms,
+  síntesis adelantada y barge-in (hecha)
+- `core/pause.py`: `PauseCalibrator` puro, ventana 32, p80,
+  clamp [1.2, 1.8], 18 tests (hecha)
+- `adapters/state/pause_store.py`: carga/guardado atómico de
+  `stt_pause.json` (hecha)
+- Integración en `adapters/stt/local.py`: sonda de 0.25 s,
+  registro de muestras y uso de `doubt_seconds()`
+- Valor calibrado visible en Ajustes (solo lectura)
+- Tests con pausas simuladas de 0.9, 1.4 y 1.7 s
 
-### Fase 3 — Robustez (2 días)
-8. Reintentos pre-primer-token con clasificación 429/5xx (D12)
-9. Cancelación independiente de recepción de tokens
+## Fase 2 — Proveedores a la carta (adaptador OpenAI-compatible)
 
-## Bloqueado por
-Nada. Fase 1 puede empezar ya: persistencia, esquema y estimador están decididos
-en `CONTEXT.md` §4.
+Estado: [#         ] 10%
 
-## Fuera de alcance (este ciclo)
-- Azure OpenAI (§5)
-- Multiusuario real (D10)
-- Herramientas / MCP
-- Empaquetado Windows/Linux
-- SQLite / persistencia conversacional
-- Modelos locales cableados (solo vía OpenAI-compat futuro)
+- Mapa de claves `openai` ya presente en `resolve_api_key` (hecha)
+- `adapters/llm/openai_compat.py` con `stream` y `complete`
+- Registro `provider → fábrica` en `bootstrap.py`
+- UI de Ajustes: proveedor, modelo y `base_url`
+- Resolución de claves por proveedor (NIRVANA_OPENAI_API_KEY, etc.)
+- Tests con cliente HTTP falso, sin red
+- Retirada del hack `groq + base_url`
+
+## Fase 3 — Robustez frente a la red
+
+Estado: [#         ] 10%
+
+- Reintento previo al primer token ya sembrado en Groq para
+  `reasoning_effort`; errores visibles en la UI (hecha)
+- Política D12 completa: 429 con backoff 1/2/4 s (máx 3) y 5xx con 1/2 s
+  (máx 2), respetando `Retry-After`
+- Cancelación del stream sin depender de recibir tokens
+- Timeouts configurables
+- Presupuesto de contexto por tokens (no por número de mensajes)
+
+## Fase 4 — Empaquetado multisistema (.exe + .deb)
+
+Estado: [#######   ] 70%
+
+- Lanzadores multiplataforma y entry point `nirvana` con package-data
+  declarado (hecha)
+- Rutas de config/state/data vía `platformdirs` y respaldos de TTS en
+  Windows (hecha)
+- Spike de viabilidad: PyInstaller onedir con PySide6, vosk, sherpa-onnx
+  y piper-tts; inventario de hooks y binarios; tamaño estimado (informe)
+  (hecha)
+- Icono de Nirvana: SVG máster + small, PNG por tema, ICO Windows,
+  integración Qt/bandeja/.desktop (hecha)
+- Specs de PyInstaller por OS con hooks/exclusiones validadas y build
+  local Linux con smokes (hecha)
+- Resolutor de rutas de modelos y voces por plataforma, sin depender de
+  `find_project_root()` en binario congelado
+- Licencia MIT y `THIRD_PARTY.md` (hecha)
+- Descarga de modelos en primer arranque con verificación de checksum;
+  Vosk small-es incluido si el tamaño lo permite
+- STT en Windows: Vosk por defecto; NeMo/sherpa opcional descargable
+- Retirada de los modelos Parakeet sin uso del repositorio
+- Instalador Windows: PyInstaller onedir + Inno Setup
+  (parcial: .iss escrito, compilación pendiente T10)
+- Paquete `.deb` para Linux con entrada de escritorio
+  (parcial: debian/ + build con fallback local, instalación verificada en T10)
+- CI en matriz Linux + Windows con artefactos por plataforma
+  (parcial: `build.yml` escrito; ejecución verde pendiente del runner real)
+
+## Próximos pasos
+
+1. ~~Spike de viabilidad de empaquetado (solo informe, 1–2 días).~~ (hecho)
+2. Resolutor de rutas de modelos/voces por plataforma.
+3. Cerrar Fase 1: `state_store.py`, integración en el STT, valor en
+   Ajustes y tests de pausas simuladas.
+4. Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.
+5. Fase 3: reintentos pre-primer-token y cancelación independiente.
+6. Fase 4: licencia MIT y THIRD_PARTY.md, descarga de modelos,
+   Inno Setup, `.deb` y CI en matriz (specs/icono/build Linux ya listos;
+   pendiente la validación en runner Windows anotada en `tasks.md` T10).
+
+## Backlog
+
+- Persistencia de conversaciones en SQLite.
+- Adaptadores Anthropic y Gemini si hay demanda.
+- Herramientas/MCP (KiCad) con confirmación humana.
+- Modelos locales vía OpenAI-compatible (Ollama, vLLM).
+- Wake word con menor CPU, menos falsos positivos y barge-in por voz.
+- UI: pestañas de conversación, búsqueda, indicadores y atajos.
+- Voz multiidioma, prosodia/SSML en Piper.
+- Métricas de latencia por etapa (STT, LLM, TTS).
+- Modo "solo texto" y exportación de conversación a Markdown.
 
 ## Riesgos abiertos
-- Wake word: Vosk-only, acoplada (D11). Si se cambia STT, se pierde en silencio.
-- Cancelación con red bloqueada: hasta 60 s de espera (deuda §6).
-- CI parcial: solo ejecuta `pytest`; no corre `compileall` ni lint.
+
+- Wake word acoplada a Vosk (D11): se pierde si cambia el motor STT.
+- Cancelación con red bloqueada: espera de hasta 60 s.
+- CI parcial: solo pytest; sin compileall ni lint.

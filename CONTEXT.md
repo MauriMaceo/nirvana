@@ -3,9 +3,10 @@
 Contexto vivo de **Nirvana** para tomar decisiones de diseño sin reconstruir
 la historia desde cero.
 
-> Este archivo no sustituye al `README.md`. Aquí van el estado, las
-> decisiones, los porqués, la deuda técnica y las preguntas abiertas.
-> Actualízalo cuando cambie una decisión o una suposición importante.
+> Este archivo no sustituye al `README.md`. Aquí van las decisiones, los
+> porqués, la deuda técnica y las preguntas abiertas. El avance por fases
+> vive en `LEVELUP.md`. Actualiza este archivo cuando cambie una decisión
+> o una suposición importante.
 
 Última actualización: **2026-12-09**.
 
@@ -49,53 +50,17 @@ la historia desde cero.
 
 ---
 
-## 2. Estado actual
+## 2. Visión
 
-### Lo que funciona
+North Star del producto:
 
-- **UI Qt 6** con chat, streaming, micrófono, ajustes, temas y bandeja.
-- **Groq** con streaming y auto-continuación por límite de tokens.
-- **Profundidad adaptativa** en el núcleo:
-  - rápida: 160 tokens, sin continuaciones, contexto corto;
-  - normal: 400 tokens;
-  - detallada: límites configurados.
-- **TTS Piper** persistente, por frases, con:
-  - recorte de silencio inicial/final;
-  - stream continuo;
-  - hueco de 80 ms entre frases;
-  - síntesis de la siguiente frase mientras suena la actual.
-- **STT híbrido** Vosk + NeMo ES:
-  - cierre base a 0.8 s y pausa de duda a 1.5 s;
-  - acumulación de todos los segmentos de Vosk;
-  - recorte que conserva pausas internas e incluye el último bloque corto;
-  - NeMo cuando Vosk devuelve poco texto para el audio.
-- **Wake word** por reconocimiento libre de Vosk, con segmentos cortos y
-  variantes para el nombre del asistente.
-- **Cierre a bandeja** en lugar de terminar la app.
-- **Configuración TOML** atómica y `0600`.
-- **106 tests** pasando en local y en CI, con UI probada en offscreen.
-- **CI** en GitHub Actions: `pytest` con Python 3.13 y modo offscreen.
+1. Un asistente técnico conversacional que se sienta natural al hablar y
+   al escuchar.
+2. Funciona con los proveedores de LLM más comunes sin cambiar el núcleo.
+3. Mantiene la voz y la configuración en local por defecto.
+4. Es fácil de instalar, extender y depurar.
 
-### Evidencia manual reciente
-
-- Pausas simuladas de 0.3 s y 0.6 s no cortaron la segunda parte del
-  enunciado.
-- TTS real: 1.126 s de audio → 0.95 s tras recortar ~176 ms de silencio.
-- Hueco entre frases: 80 ms.
-- Último hito funcional de voz: commit `6b99173`.
-
-### Lo que no está hecho
-
-- Autocalibración de la pausa: lógica pura lista (`core/pause.py`); faltan
-  persistencia e integración con el STT.
-- Adaptador OpenAI-compatible, Anthropic o Gemini.
-- Registro de proveedores y UI multi-proveedor.
-- Reintentos/backoff ante 429/5xx.
-- Presupuesto de contexto por tokens.
-- Persistencia de conversaciones entre sesiones.
-- Herramientas/MCP, agente y confirmación humana.
-- Empaquetado Windows/Linux.
-- Modelos locales (Ollama/vLLM) cableados.
+No objetivos por ahora: multiusuario, sincronización en la nube, app móvil.
 
 ---
 
@@ -155,8 +120,8 @@ validar el producto con uno.
 
 ### D7. Configuración local y sencilla
 
-TOML atómico, `0600`, claves en entorno o archivo. Sin backend ni base de
-datos todavía.
+TOML atómico, `0600`, claves en entorno o archivo. Sin backend ni base
+de datos todavía.
 
 **Por qué:** el proyecto es local-first y debe ser fácil de auditar.
 
@@ -205,6 +170,42 @@ Cancelación independiente de recepción de tokens.
 **Por qué:** reintentar tras emitir duplica salida. `groq.py:139-147` ya reintenta
 antes del primer token para `reasoning_effort`; extender esa política, no inventar
 otra.
+
+### D13. Empaquetado multisistema
+
+El mismo código base produce un instalador Windows y un paquete Linux:
+
+- Windows: **PyInstaller onedir + Inno Setup**. Sin MSI ni firma por ahora.
+- Linux: paquete `.deb` con entrada de escritorio.
+- Instalador **autónomo**: binario congelado, sin Python en la máquina destino.
+- Modelos y voces se **descargan en el primer arranque** con verificación de
+  checksum; Vosk small-es puede ir incluido si el tamaño del instalador lo
+  permite.
+
+**Por qué:** los modelos (NeMo, voces Piper) pesan cientos de MB y convertirían
+el instalador en algo enorme; la descarga diferida mantiene el binario ligero
+y verificable. El empaquetado es el cierre del ciclo (Fase 4), no el primer
+paso, pero su viabilidad se comprueba ya con un spike de informe.
+
+### D14. STT por plataforma
+
+- Windows: **Vosk es el motor por defecto**; NeMo/sherpa queda opcional y
+  descargable.
+- Los modelos Parakeet presentes en `models/` sin uso se retiran del
+  repositorio.
+
+**Por qué:** sherpa-onnx añade binarias nativas y peso al instalador de
+Windows; Vosk cubre el caso común y NeMo se reserva para quien lo pida. Los
+modelos sin cablear son deuda y confusión.
+
+### D15. Licencia MIT + THIRD_PARTY.md
+
+El proyecto se distribuye bajo **MIT** y acompaña un `THIRD_PARTY.md` con
+las licencias de dependencias y modelos incluidos o descargados.
+
+**Por qué:** Debian exige copyright declarado; sin licencia no hay `.deb`
+ni distribución pública. MIT es compatible con las dependencias actuales y
+sencillo de auditar.
 
 ---
 
@@ -256,7 +257,7 @@ if objetivo > W:
     W = min(objetivo, W + 0.20)   # subir rápido
 elif objetivo < W - 0.05:
     W = max(objetivo, W - 0.10)   # bajar despacio
-return round(W, 2)
+return W
 ```
 
 - p80 prioriza no cortar.
@@ -340,18 +341,101 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
   Ajustes.
 - **Autocalibración sin cablear**: `PauseCalibrator` ya existe, pero el STT
   sigue usando la pausa fija de 1.5 s.
+- **Modelos resueltos desde la raíz del repo**: `stt_model_paths()` depende
+  de `find_project_root()`; en un binario congelado no hay raíz y hay que
+  resolver por plataforma (prerrequisito de D13).
 - **TTS**: el hueco de 80 ms es global; no se adapta a puntuación ni a
   prosodia.
 - **STT**: palabras de una sílaba y ruido de fondo siguen siendo difíciles.
 - **Wake word**: consume CPU continua y puede tener falsos positivos.
 - **Persistencia**: las conversaciones se pierden al cerrar.
-- **Empaquetado**: no hay instalador ni AppImage/deb.
+- **Empaquetado**: no hay instalador ni AppImage/deb (D13 define el plan).
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
-- **CI parcial**: GitHub Actions solo ejecuta `pytest`; no corre `compileall` ni lint.
+- **CI parcial**: `test.yml` ejecuta pytest; `build.yml` (T10) añade la matriz
+  Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
+  pendiente todavía de una ejecución verde en runner real; `compileall` y
+  lint siguen fuera de CI.
 - **Hack groq+base_url** sin fecha de retirada (ver §5).
 - **Cancelación depende de recibir token**: con red bloqueada dura hasta timeout=60 s.
 - **`default_data_dir()`**: documentado, pero todavía no se invoca directamente;
   las rutas de datos se resuelven en `default_voices_dir()` y `default_catalog_path()`.
+- **Licencia**: pendiente de aplicar MIT y `THIRD_PARTY.md` (D15, bloqueante
+  para el `.deb`).
+
+### Spike de empaquetado (Fase 4, T1, 2026-12-21)
+
+Ejecutado en Linux con la pila real (Python 3.13, PyInstaller 6.22.3) y
+estimado en Windows por tamaño de wheels `win_amd64` (sin ejecución: no hay
+runner Windows en el entorno del spike; T5/T10 debe validar la ejecución).
+
+Resultados Linux (onedir):
+
+- Por dependencia: PySide6 173 MB; vosk 56 MB (**requiere
+  `--collect-all vosk`**: sin él, PyInstaller no copia `libvosk.so` y el
+  binario muere en `vosk/__init__.open_dll`); sherpa-onnx 59 MB (sin hook);
+  piper 101 MB (sin hook); sounddevice 75 MB (incluye PortAudio); NumPy
+  71 MB.
+- Pila de voz completa sin Qt: 181 MB onedir / 87 MB zip; con el hook de
+  vosk: 222 MB onedir / 115 MB zip. Congelados y verificados en runtime:
+  Vosk (solo con `collect-all`), NeMo/sherpa y una voz Piper.
+- App real `--no-voice` (pila completa incluida Qt): **326 MB onedir /
+  178 MB zip**, build 47 s, arranque en frío ≈ 9–10 s hasta reposo de CPU,
+  RSS máximo ≈ 106 MB. La UI queda viva en offscreen dentro del bundle.
+- Duplicación de `onnxruntime`: hay dos copias de `libonnxruntime.so`
+  (raíz `_internal` y `sherpa_onnx/lib`). Probado en runtime: la copia de
+  la raíz es prescindible y la de `sherpa_onnx/lib` es la necesaria
+  (quitar esta rompe NeMo). `uvloop` (16 MB, arrastrado por el SDK de
+  Groq) también resultó prescindible: la app sigue viva sin él.
+
+Estimación Windows (wheels comprimidos): PySide6 dividido suma ≈ 118 MB
+(essentials 78 + addons 39 + shiboken 1); piper-tts 33 MB; vosk 13 MB;
+numpy 12 MB; sherpa-onnx **2,7 MB** (inusualmente pequeño: hay que verificar
+en runner real que sus DLLs cargan; el motor sherpa debe ir incluido porque
+un binario congelado no puede instalar paquetes después). El onedir Windows
+estimado queda en el orden de 300–380 MB y el instalador comprimido en
+180–210 MB, ya en el borde del umbral.
+
+Decisiones tomadas:
+
+1. El umbral de tamaño aplica al **instalador final comprimido** (≤ 180 MB),
+   no al onedir descomprimido.
+2. **Vosk small-es (38 MB comprimido) no viaja en el instalador**: con él el
+   comprimido se va a ~190–205 MB. Se descarga por manifiesto en el primer
+   arranque.
+3. El motor sherpa-onnx **permanece en el bundle** en ambas plataformas (en
+   Windows es barato en wheel y es la única forma de ofrecer NeMo); lo
+   opcional y descargable es el **modelo** NeMo, no el motor.
+4. Exclusiones validadas para los specs: copia raíz de
+   `libonnxruntime.so` (se conserva `sherpa_onnx/lib`) y `uvloop`; juntas
+   devuelven margen (~40 MB onedir) al presupuesto comprimido.
+5. Hooks mínimos confirmados: `collect-all vosk`; sherpa, piper,
+  sounddevice y NumPy se congelan sin hook adicional en Linux.
+
+### D16. Icono de Nirvana (carta con corazón negro invertido)
+
+Fuente de verdad vectorial: `src/nirvana/data/icons/nirvana.svg` (carta +
+corazón invertido) y `nirvana-small.svg` (solo corazón, para 16–24 px).
+Regeneración con `packaging/icons/build.py`, que rasteriza con Qt/QtSvg
+(sin dependencias nuevas) y escribe: PNG con tinta oscura (`nirvana-<n>.png`)
+y clara (`nirvana-light-<n>.png`) para que Qt elija según el tema, más la
+variante Windows con placa `#f5f5f5` y tinta negra y el `nirvana.ico`
+multi-tamaño en `packaging/icons/generated/`. Máster transparente en
+Linux; Windows recibe la placa porque su shell espera iconos "llenos".
+La UI fija el icono de ventana a nivel de QApplication y la bandeja usa
+la variante small según el tema activo.
+
+### D17. Añadir proveedor = nuevo build; la arquitectura no cambia
+
+El núcleo sigue sin importar SDKs de proveedor; cada SDK vive en
+`adapters/llm/<proveedor>.py` y el registro de `bootstrap.py` es
+`PROVIDERS` + una fábrica por entrada. Los specs de PyInstaller son
+agnósticos al proveedor: hoy incluyen `groq` porque es el único adaptador
+existente, y añadir OpenAI (o Anthropic/Gemini) al empaquetado es añadir
+un `hidden-import`/`collect-all` del SDK y reconstruir el instalador. Un
+binario congelado no puede instalar SDKs después: publicar un proveedor
+nuevo en destino exige rebuild del instalador. Nada de httpx, pydantic,
+anyio ni certifi se excluye del bundle; `uvloop` queda excluido (validado
+en el spike) y se re-evaluará si un proveedor lo necesita.
 
 ---
 
@@ -361,8 +445,6 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
    diseño de permisos y confirmación humana.
 2. **Modelos locales**: ¿Ollama/vLLM como OpenAI-compatible o adaptador
    propio? Recomendación: OpenAI-compatible.
-3. **Empaquetado**: ¿PyInstaller, AppImage, deb o los tres? Depende del
-   usuario objetivo.
 
 ---
 
@@ -370,7 +452,7 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 
 - Añade una entrada en **Decisiones** cuando cambies una regla de
   arquitectura, un proveedor o una política de voz.
-- Actualiza **Estado actual** y **Deuda técnica** cuando cambie el código.
+- Actualiza **Deuda técnica** cuando cambie el código.
 - No dupliques el README: aquí van el porqué y las consecuencias.
 - Usa fechas y, si ayuda, el hash del commit.
 - Si una decisión se revierte, no la borres: marca el reemplazo y explica

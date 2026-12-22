@@ -3,8 +3,8 @@
 Instrucciones para agentes de IA y contribuidores que trabajen en **Nirvana**.
 
 > Antes de tocar código, lee [`CONTEXT.md`](CONTEXT.md) y
-> [`ROADMAP.md`](ROADMAP.md). `CONTEXT.md` explica por qué el proyecto está
-> como está; `ROADMAP.md` dice qué es prioritario ahora.
+> [`LEVELUP.md`](LEVELUP.md). `CONTEXT.md` explica por qué el proyecto está
+> como está; `LEVELUP.md` dice en qué fase estamos y qué toca ahora.
 
 ---
 
@@ -100,12 +100,20 @@ absoluta anterior.
 - Python **3.11+**.
 - `from __future__ import annotations` en módulos nuevos.
 - Tipos explícitos en APIs públicas; `dataclass` para modelos.
+- **Comentarios**: formato exacto `#//COMENTARIO//` en Python y TOML. No
+  uses `# COMENTARIO`, ni `#//COMENTARIO//#`, ni `//` suelto. Los archivos
+  JSON no llevan comentarios. Los docstrings de cabecera de módulo se
+  mantienen como están (español, una o dos frases de responsabilidad) y no
+  se convierten al formato de comentario.
 - Nombres de clases y funciones en inglés cuando sean de dominio
   (`Conversation`, `ChatModel`); los textos de UI, docstrings y mensajes van
   en español.
 - Mantén el estilo del archivo que edites: no reformatees archivos completos
-  si el cambio es local.
-- Prefiere funciones pequeñas y módulos con una responsabilidad.
+  si el cambio es local. Los comentarios preexistentes de un archivo se
+  convierten a `#//COMENTARIO//` solo si ya estás editando ese archivo.
+- Prefiere funciones pequeñas y módulos con una responsabilidad. Antes de
+  crear un módulo nuevo, comprueba que reduce el acoplamiento y no solo
+  añade ceremonia.
 - No añadas comentarios que repitan el código; documenta decisiones.
 - Evita `print`; usa los mecanismos de log existentes o la UI.
 
@@ -145,18 +153,22 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=src .venv/bin/python -m pytest -q
 
 ## 7. Documentación
 
-- **`README.md`**: qué es, cómo se instala y cómo se usa. Debe estar
-  actualizado para usuarios.
-- **`CONTEXT.md`**: estado vivo, decisiones, deuda técnica y preguntas
-  abiertas. Actualízalo cuando tomes una decisión de diseño o cambies una
-  suposición importante.
-- **`ROADMAP.md`**: prioridades. Marca el estado (`ahora`, `después`,
-  `más adelante`) y los criterios de aceptación.
-- **`AGENTS.md`**: este archivo. Cambia las reglas solo si cambia el proceso
-  de trabajo.
+Cada documento tiene un único propósito y ningún `.md` repite información
+que ya vive en otro. Si necesitas referirla, deja una referencia de una
+línea, no una copia.
+
+- **`README.md`**: qué es, cómo se instala y cómo se usa. Fuente canónica de
+  requisitos, variables de entorno, voces y modelos.
+- **`CONTEXT.md`**: registro técnico: decisiones (D1, D2, …), arquitectura,
+  deuda técnica y preguntas abiertas.
+- **`LEVELUP.md`**: progreso: fases con porcentaje, hitos, próximos pasos y
+  backlog. Los porcentajes miden solo el trabajo de cada fase; el estado
+  de otras fases no resta.
+- **`AGENTS.md`**: este archivo. Reglas de proceso y de trabajo.
 
 Si cambias comportamiento, actualiza como mínimo `README.md` y
-`CONTEXT.md`. Si cambias prioridades, actualiza `ROADMAP.md`.
+`CONTEXT.md`. Si avanza o se replanifica un hito, actualiza `LEVELUP.md`.
+(`ROADMAP.md` se retiró: su contenido vive en `CONTEXT.md` y `LEVELUP.md`.)
 
 ---
 
@@ -184,15 +196,16 @@ de OpenAI.
 ## 9. Voz
 
 - **STT**: mantén el comportamiento híbrido Vosk + NeMo y la captura
-  multiplataforma. Los cambios de endpointing deben ir con tests que
-  simulen pausas.
+  multiplataforma. En Windows, Vosk es el motor por defecto y NeMo/sherpa
+  queda opcional descargable (D14 en `CONTEXT.md`). Los cambios de
+  endpointing deben ir con tests que simulen pausas.
 - **TTS**: mantén el streaming, el recorte de silencios y el hueco corto
   entre frases. No bloquees la UI.
 - **Barge-in**: `stop()` debe abortar el audio en curso sin dejar hilos
   colgados.
 - **Autocalibración de pausa**: está diseñada en `CONTEXT.md`, no
-  implementada. Si la implementas, hazlo en `core/` (lógica pura) y deja que
-  el adaptador STT solo aporte medidas y tiempos.
+  implementada del todo. Si la implementas, hazlo en `core/` (lógica pura) y
+  deja que el adaptador STT solo aporte medidas y tiempos.
 
 ---
 
@@ -206,7 +219,7 @@ Un cambio está terminado cuando:
 - [ ] No hay imports del núcleo a adaptadores/SDKs.
 - [ ] La UI sigue funcionando en modo offscreen.
 - [ ] `README.md` y `CONTEXT.md` reflejan el cambio.
-- [ ] Si cambian prioridades, `ROADMAP.md` está actualizado.
+- [ ] Si avanza o se replanifica un hito, `LEVELUP.md` está actualizado.
 - [ ] No se han añadido secretos ni rutas absolutas innecesarias.
 - [ ] El mensaje de commit explica el qué y el porqué.
 
@@ -214,10 +227,14 @@ Un cambio está terminado cuando:
 
 ## 11. Prioridades actuales
 
-1. Implementar la autocalibración de la pausa de duda (diseño en
-   `CONTEXT.md`).
-2. Añadir el adaptador OpenAI-compatible y el registro de proveedores.
-3. Añadir reintentos/backoff y presupuesto de contexto por tokens.
+El orden vigente vive en la sección **Próximos pasos** de `LEVELUP.md`:
+spike de viabilidad de empaquetado, resolutor de rutas por plataforma,
+cierre de la Fase 1 (autocalibración), Fase 2 (multi-proveedor), Fase 3
+(robustez) y Fase 4 (empaquetado multisistema).
 
-No empieces una prioridad nueva sin comprobar que las anteriores siguen
-siendo válidas en `ROADMAP.md`.
+Una tarea entra en ese orden solo si:
+
+- Tiene un problema de usuario concreto.
+- Se puede validar con tests o una prueba manual clara.
+- No rompe la arquitectura hexagonal.
+- Su coste cabe en dos semanas.

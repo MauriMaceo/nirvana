@@ -31,10 +31,11 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
 - **106 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
-Para el estado detallado, las decisiones tomadas y lo que sigue, consulta:
+Para las decisiones de diseño, el avance por fases y las reglas del
+proyecto, consulta:
 
-- [`CONTEXT.md`](CONTEXT.md): contexto vivo, decisiones y limitaciones.
-- [`ROADMAP.md`](ROADMAP.md): prioridades y criterios de aceptación.
+- [`CONTEXT.md`](CONTEXT.md): decisiones, deuda técnica y preguntas abiertas.
+- [`LEVELUP.md`](LEVELUP.md): fases, hitos, próximos pasos y backlog.
 - [`AGENTS.md`](AGENTS.md): reglas para agentes y contribuidores.
 
 ---
@@ -375,8 +376,8 @@ conserva las pausas internas. Si la transcripción de Vosk parece pobre para
 la duración del audio, se usa NeMo para evitar entender mal.
 
 La lógica de autocalibración ya existe en `core/pause.py`, pero todavía no
-está conectada al STT: la pausa efectiva sigue siendo fija. El detalle vive en
-[`CONTEXT.md`](CONTEXT.md) y [`ROADMAP.md`](ROADMAP.md).
+está conectada al STT: la pausa efectiva sigue siendo fija. El detalle del diseño vive en
+[`CONTEXT.md`](CONTEXT.md); el avance por fases, en [`LEVELUP.md`](LEVELUP.md).
 
 ### Pausas al hablar
 
@@ -447,9 +448,9 @@ Cubren:
 
 ## 13. Documentación y evolución
 
-- [`CONTEXT.md`](CONTEXT.md): estado, decisiones, deuda técnica y preguntas
+- [`CONTEXT.md`](CONTEXT.md): decisiones, deuda técnica y preguntas
   abiertas. Es el punto de partida para nuevas decisiones de diseño.
-- [`ROADMAP.md`](ROADMAP.md): qué se hace ahora, después y más adelante.
+- [`LEVELUP.md`](LEVELUP.md): progreso por fases, próximos pasos y backlog.
 - [`AGENTS.md`](AGENTS.md): reglas de arquitectura, comandos y definición de
   terminado para agentes y contribuidores.
 
@@ -457,4 +458,6 @@ Cubren:
 
 ## 14. Licencia
 
-Pendiente de definir.
+Nirvana se distribuye bajo la licencia **MIT** (ver [`LICENSE`](LICENSE)).
+Las licencias de dependencias y modelos empaquetados o descargados están
+relacionadas en [`THIRD_PARTY.md`](THIRD_PARTY.md).
