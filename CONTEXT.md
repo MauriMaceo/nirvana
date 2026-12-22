@@ -280,6 +280,21 @@ return W
   `calibrator.doubt_seconds()`.
 - `bootstrap.py`: carga/guarda estado.
 
+### Integración vigente (F1.2–F1.3)
+
+- La sonda arranca cuando el silencio supera la base `B` (0.8 s): se anota
+  `pausa_desde = último_bloque_con_voz`; si la voz vuelve con dos bloques
+  seguidos, la muestra es `ahora - pausa_desde` y se registra solo si
+  supera `B + 0.05` y cae en `[0.5, 3.0]` s (pausas anómalas fuera).
+  Si el turno se cierra durante la sonda, la muestra queda censurada y no
+  se registra: el diseño solo alimenta el estimador con reanudaciones.
+- Persistencia **en ambos momentos**: cada 5 muestras registradas (lote) y
+  en `LocalSTT.shutdown()` para guardar el resto; escritura best-effort
+  que ante `OSError` registra un aviso y no rompe la sesión.
+- `NIRVANA_STT_PAUSA` sigue siendo override manual y gana sobre el valor
+  calibrado; sin él, el endpointing usa `calibrator.doubt_seconds()` con
+  el clamp `[1.2, 1.8]` aplicado solo dentro de `core/pause.py`.
+
 ### Preguntas cerradas
 
 - Sonda 0.25 s (suficiente para dos bloques de Vosk).
@@ -339,8 +354,9 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Sin reintentos**: un 429 corta el turno; la UI muestra el error.
 - **Un solo proveedor**: no se puede probar OpenAI/Claude/Gemini desde
   Ajustes.
-- **Autocalibración sin cablear**: `PauseCalibrator` ya existe, pero el STT
-  sigue usando la pausa fija de 1.5 s.
+- **Autocalibración integrada; falta UI**: el STT ya carga muestras, usa
+  `doubt_seconds()` en el endpointing y persiste por lote y al cerrar;
+  queda exponer el valor calibrado en Ajustes (solo lectura).
 - **Modelos resueltos desde la raíz del repo**: `stt_model_paths()` depende
   de `find_project_root()`; en un binario congelado no hay raíz y hay que
   resolver por plataforma (prerrequisito de D13).

@@ -21,7 +21,7 @@ Estado: [##########] 100%
 
 ## Fase 1 — Pipeline de voz natural (autocalibración de la pausa)
 
-Estado: [#####     ] 60%
+Estado: [#######   ] 70%
 
 - STT híbrido Vosk + NeMo con endpointing tolerante (hecha)
 - TTS Piper continuo: recorte de silencios, hueco de 80 ms,
@@ -31,7 +31,7 @@ Estado: [#####     ] 60%
 - `adapters/state/pause_store.py`: carga/guardado atómico de
   `stt_pause.json` (hecha)
 - Integración en `adapters/stt/local.py`: sonda de 0.25 s,
-  registro de muestras y uso de `doubt_seconds()`
+  registro de muestras y uso de `doubt_seconds()` (hecha)
 - Valor calibrado visible en Ajustes (solo lectura)
 - Tests con pausas simuladas de 0.9, 1.4 y 1.7 s
 

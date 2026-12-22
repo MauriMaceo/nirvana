@@ -19,7 +19,9 @@ from pathlib import Path
 
 import numpy as np
 
+from ...adapters.state import pause_store
 from ...config import stt_model_paths
+from ...core.pause import PauseCalibrator
 
 try:  # Vosk: turnos cortos.
     from vosk import KaldiRecognizer, Model, SetLogLevel
@@ -68,6 +70,13 @@ VOSK_MAX_SEG = float(
     _env("NIRVANA_STT_VOSK_MAX", default="2.0")
 )
 PAD_SEG = float(_env("NIRVANA_STT_PAD", default="0.30"))
+#//Sonda y filtro de muestras para la autocalibracion de la pausa//
+PROBE_MIN_EXTRA_SEG = float(
+    _env("NIRVANA_STT_PROBE_MIN_EXTRA", default="0.05")
+)
+PAUSA_MUESTRA_MIN = float(_env("NIRVANA_STT_PAUSA_MIN", default="0.5"))
+PAUSA_MUESTRA_MAX = float(_env("NIRVANA_STT_PAUSA_MAX", default="3.0"))
+PERSIST_EVERY_DEFAULT = 5
 BACKEND_DEFAULT = _env(
     "NIRVANA_STT_BACKEND", default="hibrido"
 ).lower()
@@ -208,6 +217,9 @@ class LocalSTT:
         initial_silence_seconds: float = SILENCIO_INICIAL_SEG,
         timeout_seconds: float = TIEMPO_MAX_SEG,
         vosk_max_seconds: float = VOSK_MAX_SEG,
+        state_path: Path | str | None = None,
+        pause_calibrator: PauseCalibrator | None = None,
+        persist_every: int = PERSIST_EVERY_DEFAULT,
     ) -> None:
         default_vosk, default_nemo = stt_model_paths()
         self._vosk_dir = Path(vosk_model) if vosk_model else default_vosk
@@ -218,6 +230,27 @@ class LocalSTT:
         self._initial_silence = initial_silence_seconds
         self._timeout = timeout_seconds
         self._vosk_max = vosk_max_seconds
+        self._pause_store_path = Path(state_path) if state_path else None
+        self._pause_override = bool(_env("NIRVANA_STT_PAUSA"))
+        if self._pause_override:
+            #//Override manual: la pausa fija manda sobre el calibrado//
+            self._pause_silence = float(
+                _env("NIRVANA_STT_PAUSA", default=str(pause_seconds))
+            )
+        self._persist_every = max(1, int(persist_every))
+        self._pending_samples = 0
+        if pause_calibrator is None:
+            #//Sin archivo o corrupto: calibrador nuevo con valor inicial//
+            calibrador = PauseCalibrator(
+                language="es", initial=self._pause_silence
+            )
+            muestras = pause_store.load_pause_samples(
+                path=self._pause_store_path
+            )
+            if muestras:
+                calibrador.extend(muestras)
+            pause_calibrator = calibrador
+        self._calibrator = pause_calibrator
         self._assistant_name = assistant_name
         self._name_variants = self._build_name_variants(assistant_name)
 
@@ -251,6 +284,43 @@ class LocalSTT:
     def set_name(self, name: str) -> None:
         self._assistant_name = name
         self._name_variants = self._build_name_variants(name)
+
+    # --- calibracion de la pausa --------------------------------------
+
+    def doubt_seconds(self) -> float:
+        #//Valor calibrado expuesto para la UI de Ajustes (solo lectura)//
+        return self._doubt_seconds()
+
+    def _doubt_seconds(self) -> float:
+        #//Override manual gana; sin el, manda el calibrador puro//
+        if self._pause_override:
+            return self._pause_silence
+        return self._calibrator.doubt_seconds()
+
+    def register_pause(self, seconds: float) -> float:
+        #//Muestra de pausa reanudada: filtra anomalias y persiste por lote//
+        try:
+            valor = float(seconds)
+        except (TypeError, ValueError):
+            return self._doubt_seconds()
+        if not (PAUSA_MUESTRA_MIN <= valor <= PAUSA_MUESTRA_MAX):
+            return self._doubt_seconds()
+        self._calibrator.add_sample(valor)
+        self._pending_samples += 1
+        if self._pending_samples >= self._persist_every:
+            self._persist_samples()
+        return self._doubt_seconds()
+
+    def _persist_samples(self) -> None:
+        #//Best-effort: la escritura no debe romper la sesion de voz//
+        try:
+            pause_store.save_pause_samples(
+                list(self._calibrator.samples),
+                path=self._pause_store_path,
+            )
+            self._pending_samples = 0
+        except OSError:
+            _log("No se pudo guardar stt_pause.json")
 
     # --- carga ---------------------------------------------------------
 
@@ -448,6 +518,11 @@ class LocalSTT:
             _log(f"Error al activar por nombre: {type(exc).__name__}: {exc}")
 
     def shutdown(self) -> None:
+        #//Persistencia final: el cierre guarda el resto de las muestras//
+        try:
+            self._persist_samples()
+        except Exception:
+            pass
         self._shutdown.set()
         self._stop_listening.set()
         self._wake_stop.set()
@@ -630,6 +705,7 @@ class LocalSTT:
         inicio = time.monotonic()
         ultimo_voz = inicio
         habla_inicio: float | None = None
+        pausa_desde: float | None = None
         umbral = UMBRAL_RMS_MIN
         bytes_por_chunk = CHUNK_SIZE * 2
         voz_seguida = 0
@@ -711,10 +787,17 @@ class LocalSTT:
                 umbral_actual = UMBRAL_RMS_MIN if calibrando else umbral
                 if rms > umbral_actual:
                     voz_seguida += 1
-                    if voz_seguida >= 2 and not ha_hablado:
-                        ha_hablado = True
-                        # Aproximación: la voz empezó dos bloques atrás.
-                        habla_inicio = ahora - 0.25
+                    if voz_seguida >= 2:
+                        if not ha_hablado:
+                            ha_hablado = True
+                            # Aproximación: la voz empezó dos bloques atrás.
+                            habla_inicio = ahora - 0.25
+                        if pausa_desde is not None:
+                            #//Reanudacion tras silencio: muestra valida//
+                            duracion = ahora - pausa_desde
+                            pausa_desde = None
+                            if duracion >= silencio + PROBE_MIN_EXTRA_SEG:
+                                self.register_pause(duracion)
                     ultimo_voz = ahora
                 else:
                     voz_seguida = 0
@@ -722,6 +805,9 @@ class LocalSTT:
             if ha_hablado:
                 desde_voz = ahora - ultimo_voz
                 if desde_voz > silencio:
+                    if pausa_desde is None:
+                        #//Arranca la sonda: posible pausa de duda del usuario//
+                        pausa_desde = ultimo_voz
                     texto_actual = _unir_texto(segmentos_vosk, ultimo_parcial)
                     habla_seg = max(
                         0.0, ultimo_voz - (habla_inicio or ultimo_voz)
@@ -730,7 +816,7 @@ class LocalSTT:
                         texto_actual,
                         habla_seg=habla_seg,
                         silencio_base=silencio,
-                        silencio_pausa=max(silencio, self._pause_silence),
+                        silencio_pausa=max(silencio, self._doubt_seconds()),
                         desde_ultimo_cambio=(
                             None
                             if ultimo_cambio_parcial is None
