@@ -29,6 +29,9 @@ Thumbs.db
 
 # Modelos descargados (se gestionan aparte, no se versionan)
 models/
+# Salidas y temporales de empaquetado local (T5 en adelante)
+dist/
+build_pyinstaller/
 
 # Backups de claves y archivos sensibles (por nombre)
 *Api Key*

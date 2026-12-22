@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+
+#//El onedir y los iconos los genera packaging/build_deb.sh antes de llamar aqui//
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	#//Nada que compilar: el payload ya llega congelado desde PyInstaller//
+
+override_dh_auto_install:
+	install -d debian/nirvana/opt/nirvana
+	cp -a dist/linux/Nirvana/. debian/nirvana/opt/nirvana/
+	install -d debian/nirvana/usr/bin
+	ln -s /opt/nirvana/Nirvana debian/nirvana/usr/bin/nirvana
+	install -D -m 0644 scripts/nirvana.desktop \
+		debian/nirvana/usr/share/applications/nirvana.desktop
+	for s in 16 24 32 48 64 128 256 512; do \
+		install -D -m 0644 \
+			src/nirvana/data/icons/nirvana-$$s.png \
+			debian/nirvana/usr/share/icons/hicolor/$$sx$$s/apps/nirvana.png; \
+	done
+	install -D -m 0644 src/nirvana/data/icons/nirvana.svg \
+		debian/nirvana/usr/share/icons/hicolor/scalable/apps/nirvana.svg

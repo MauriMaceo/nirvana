@@ -57,6 +57,11 @@ def default_catalog_path() -> Path:
     return Path(user_data_dir(APP_ID)) / "catalog.toml"
 
 
+def icons_dir() -> Path:
+    """Directorio de iconos empaquetados junto a la aplicación."""
+    return Path(__file__).resolve().parent / "data" / "icons"
+
+
 def default_config_path() -> Path:
     env = _env("NIRVANA_CONFIG")
     if env:

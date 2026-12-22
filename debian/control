@@ -1,0 +1,17 @@
+Source: nirvana
+Section: sound
+Priority: optional
+Maintainer: Mauri <mauri@example.invalid>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Homepage: https://example.invalid/nirvana
+
+Package: nirvana
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: chat por voz con LLM en la nube (Vosk+Piper+Groq)
+ Nirvana es un asistente conversacional de escritorio: reconoce la voz con
+ Vosk/NeMo de forma local, responde mediante un proveedor de LLM (Groq por
+ defecto) y sintetiza la respuesta con Piper. Se distribuye como binario
+ autocontenido bajo /opt/nirvana; los modelos y voces se descargan en el
+ primer arranque con verificación de checksum.

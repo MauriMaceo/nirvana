@@ -1,0 +1,8 @@
+nirvana (0.1.0-1) unstable; urgency=medium
+
+  * Primer paquete Debian de Nirvana: payload onedir de PyInstaller bajo
+    /opt/nirvana, lanzador en /usr/bin/nirvana, entrada de escritorio e
+    iconos hicolor completos. Modelos y voces fuera del paquete; se
+    descargan en el primer arranque (manifiesto de T7).
+
+ -- Mauri <mauri@example.invalid>  Mon, 21 Dec 2026 13:05:00 +0000

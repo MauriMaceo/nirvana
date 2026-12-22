@@ -1,0 +1,9 @@
+[assistant]
+name = "Nirvana"
+language = "es"
+[llm]
+provider = "groq"
+model = "llama-3.1-8b-instant"
+api_key = "smoke"
+[tts]
+enabled = false

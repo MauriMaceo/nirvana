@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from ....adapters.tts.piper import PiperTTS
+from ....config import icons_dir
 from ....core.assistant import Assistant
 from .settings import SettingsDialog
 from .theme import build_qss, colors
@@ -378,6 +379,11 @@ class MainWindow(QMainWindow):
     # --- bandeja y conversación automática -----------------------------
 
     def _tray_icon(self) -> QIcon:
+        #//Icono de bandeja: variante small de Nirvana segun el tema//
+        stem = "nirvana-light" if self._theme == "dark" else "nirvana"
+        icon_path = icons_dir() / f"{stem}-24.png"
+        if icon_path.exists():
+            return QIcon(str(icon_path))
         size = 64
         pix = QPixmap(size, size)
         pix.fill(Qt.GlobalColor.transparent)
@@ -933,6 +939,11 @@ def run(assistant: Assistant, *, background: bool = False) -> int:
     app.setStyle("Fusion")
     family = "Segoe UI" if sys.platform == "win32" else "Noto Sans"
     app.setFont(QFont(family, 10))
+    #//Icono de la aplicacion: carta con corazon invertido, tinta por tema//
+    stem = "nirvana-light" if assistant.config.ui.theme == "dark" else "nirvana"
+    window_icon = icons_dir() / f"{stem}-256.png"
+    if window_icon.exists():
+        app.setWindowIcon(QIcon(str(window_icon)))
 
     window = MainWindow(assistant)
     # Si hay bandeja, cerrar la ventana la oculta y la app sigue viva en

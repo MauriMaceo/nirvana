@@ -31,7 +31,7 @@ nirvana = "nirvana.bootstrap:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-nirvana = ["data/*.toml", "data/icons/*.svg"]
+nirvana = ["data/*.toml", "data/icons/*.svg", "data/icons/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
