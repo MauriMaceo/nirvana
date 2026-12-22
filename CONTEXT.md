@@ -8,7 +8,7 @@ la historia desde cero.
 > vive en `LEVELUP.md`. Actualiza este archivo cuando cambie una decisión
 > o una suposición importante.
 
-Última actualización: **2026-12-09**.
+Última actualización: **2026-12-21**.
 
 ---
 
@@ -244,7 +244,7 @@ No incluir pausas cortas entre palabras: hundirían `W` a 1.2 s.
 
 ### Estimador
 
-Ventana de 32 muestras, por idioma:
+Ventana de 32 muestras (el calibrador actual usa `es` fijo):
 
 ```python
 if len(muestras) < 4:
@@ -264,14 +264,19 @@ return W
 - Banda muerta de 0.05 s para evitar oscilación.
 - Sin muestras, se queda en 1.5 s.
 
-### Persistencia (decidido)
+### Persistencia (vigente)
 
-- Ruta: `~/.local/state/nirvana/stt_pause.json`
-- Esquema: `{version: 1, language: "es", W: 1.5, samples: [float, ...]}`
-- Escritura atómica, `0600`, cada 5 turnos o al cerrar.
-- Al cargar: si falta, corrupto o `version` desconocida → `W = 1.5`, `samples = []`.
+- Ruta: `stt_pause.json` en `default_state_dir()` (`~/.local/state/nirvana/`).
+- Esquema real: `{"version": 1, "samples": [float, ...]}`; no guarda
+  `language` ni `W`.
+- Escritura atómica, `0600` best-effort, cada 5 muestras registradas y en
+  `LocalSTT.shutdown()`.
+- Al cargar: si falta, corrupto o `version` desconocida → sin muestras; el
+  calibrador parte de su valor inicial (1.5 s).
 - `NIRVANA_STT_PAUSA` queda como override manual (gana sobre el calibrado).
-- Keyear por `AppConfig.assistant.language` (ver D10).
+- Estado actual: `LocalSTT` crea `PauseCalibrator(language="es")` con idioma
+  fijo y un único archivo; keyear por `AppConfig.assistant.language` (D10)
+  queda como objetivo pendiente, no implementado.
 
 ### Integración prevista
 
@@ -298,7 +303,8 @@ return W
 ### Preguntas cerradas
 
 - Sonda 0.25 s (suficiente para dos bloques de Vosk).
-- Persistencia por idioma, no por perfil.
+- Persistencia en `stt_pause.json`: un archivo global con `language="es"`
+  fijo; keyear por idioma queda como objetivo pendiente, no implementado.
 - Valor calibrado visible en Ajustes: sí, solo lectura.
 - Señal de "corte probable": fase 2, no ahora.
 
@@ -351,7 +357,9 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 
 - **Contexto por mensajes**: un historial de 10 mensajes puede superar el
   contexto de un modelo pequeño. Falta estimación por tokens.
-- **Sin reintentos**: un 429 corta el turno; la UI muestra el error.
+- **Sin reintentos para 429/5xx**: un 429 corta el turno; la UI muestra el
+  error. Sí existe un reintento puntual en `groq.py` cuando falla
+  `reasoning_effort`.
 - **Un solo proveedor**: no se puede probar OpenAI/Claude/Gemini desde
   Ajustes.
 - **Autocalibración integrada; falta UI**: el STT ya carga muestras, usa
@@ -365,7 +373,11 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **STT**: palabras de una sílaba y ruido de fondo siguen siendo difíciles.
 - **Wake word**: consume CPU continua y puede tener falsos positivos.
 - **Persistencia**: las conversaciones se pierden al cerrar.
-- **Empaquetado**: no hay instalador ni AppImage/deb (D13 define el plan).
+- **Empaquetado**: existen `debian/`, `packaging/linux/`, `packaging/win/`,
+  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. Siguen
+  pendientes T3 (resolutor de rutas), T4 (retirada de Parakeet), T7/T8
+  (manifiesto + descargador y UI), validación real en runners (T10) y cierre
+  documental (T11).
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
 - **CI parcial**: `test.yml` ejecuta pytest; `build.yml` (T10) añade la matriz
   Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
@@ -375,8 +387,8 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Cancelación depende de recibir token**: con red bloqueada dura hasta timeout=60 s.
 - **`default_data_dir()`**: documentado, pero todavía no se invoca directamente;
   las rutas de datos se resuelven en `default_voices_dir()` y `default_catalog_path()`.
-- **Licencia**: pendiente de aplicar MIT y `THIRD_PARTY.md` (D15, bloqueante
-  para el `.deb`).
+- **Licencia**: MIT aplicada (`LICENSE`), `THIRD_PARTY.md` y
+  `debian/copyright` presentes (D15).
 
 ### Spike de empaquetado (Fase 4, T1, 2026-12-21)
 

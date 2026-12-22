@@ -1,7 +1,7 @@
 # LEVELUP — Nirvana
 
-Última actualización: 2026-12-09
-Commit de referencia: 7c03b68
+Última actualización: 2026-12-21
+Commit de referencia: fe11883
 
 > Progreso del proyecto por fases. Las decisiones y su porqué viven en
 > `CONTEXT.md`; la instalación y el uso, en `README.md`.
@@ -21,7 +21,7 @@ Estado: [##########] 100%
 
 ## Fase 1 — Pipeline de voz natural (autocalibración de la pausa)
 
-Estado: [#######   ] 70%
+Estado: [##########] 100%
 
 - STT híbrido Vosk + NeMo con endpointing tolerante (hecha)
 - TTS Piper continuo: recorte de silencios, hueco de 80 ms,
@@ -32,8 +32,9 @@ Estado: [#######   ] 70%
   `stt_pause.json` (hecha)
 - Integración en `adapters/stt/local.py`: sonda de 0.25 s,
   registro de muestras y uso de `doubt_seconds()` (hecha)
-- Valor calibrado visible en Ajustes (solo lectura)
-- Tests con pausas simuladas de 0.9, 1.4 y 1.7 s
+- Valor calibrado visible en Ajustes (solo lectura) (hecha)
+- Tests con pausas simuladas de 0.9, 1.4 y 1.7 s (hecha, unitarios en
+  `tests/test_stt_pause_integration.py`)
 
 ## Fase 2 — Proveedores a la carta (adaptador OpenAI-compatible)
 
@@ -61,12 +62,13 @@ Estado: [#         ] 10%
 
 ## Fase 4 — Empaquetado multisistema (.exe + .deb)
 
-Estado: [#######   ] 70%
+Estado: [######    ] 60%
 
 - Lanzadores multiplataforma y entry point `nirvana` con package-data
   declarado (hecha)
 - Rutas de config/state/data vía `platformdirs` y respaldos de TTS en
-  Windows (hecha)
+  Windows (parcial: config/data con `platformdirs` y respaldos de TTS en
+  Windows; state pendiente de T3)
 - Spike de viabilidad: PyInstaller onedir con PySide6, vosk, sherpa-onnx
   y piper-tts; inventario de hooks y binarios; tamaño estimado (informe)
   (hecha)
@@ -84,7 +86,8 @@ Estado: [#######   ] 70%
 - Instalador Windows: PyInstaller onedir + Inno Setup
   (parcial: .iss escrito, compilación pendiente T10)
 - Paquete `.deb` para Linux con entrada de escritorio
-  (parcial: debian/ + build con fallback local, instalación verificada en T10)
+  (parcial: debian/ + build con fallback local; instalación real pendiente
+  en T10)
 - CI en matriz Linux + Windows con artefactos por plataforma
   (parcial: `build.yml` escrito; ejecución verde pendiente del runner real)
 
@@ -92,13 +95,12 @@ Estado: [#######   ] 70%
 
 1. ~~Spike de viabilidad de empaquetado (solo informe, 1–2 días).~~ (hecho)
 2. Resolutor de rutas de modelos/voces por plataforma.
-3. Cerrar Fase 1: `state_store.py`, integración en el STT, valor en
-   Ajustes y tests de pausas simuladas.
+3. ~~Cerrar Fase 1 con el valor calibrado visible en Ajustes.~~ (hecha)
 4. Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.
 5. Fase 3: reintentos pre-primer-token y cancelación independiente.
-6. Fase 4: licencia MIT y THIRD_PARTY.md, descarga de modelos,
-   Inno Setup, `.deb` y CI en matriz (specs/icono/build Linux ya listos;
-   pendiente la validación en runner Windows anotada en `tasks.md` T10).
+6. Fase 4: pendiente descarga de modelos (manifiesto + descargador + UI) y
+   validación real de Inno Setup, `.deb` y CI en matriz (MIT,
+   `THIRD_PARTY.md`, specs, iconos y build local Linux ya hechos).
 
 ## Backlog
 

@@ -811,7 +811,12 @@ class MainWindow(QMainWindow):
         self._stop_wake_now()
         try:
             dialog = SettingsDialog(
-                self.assistant.config, self.assistant.catalog, self
+                self.assistant.config,
+                self.assistant.catalog,
+                self,
+                calibrated_pause_seconds=(
+                    self.assistant.calibrated_pause_seconds()
+                ),
             )
             dialog.preview_requested.connect(self._preview_voice)
             if dialog.exec() != QDialog.DialogCode.Accepted:

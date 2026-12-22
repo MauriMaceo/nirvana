@@ -197,7 +197,8 @@ de OpenAI.
 
 - **STT**: mantén el comportamiento híbrido Vosk + NeMo y la captura
   multiplataforma. En Windows, Vosk es el motor por defecto y NeMo/sherpa
-  queda opcional descargable (D14 en `CONTEXT.md`). Los cambios de
+  queda opcional descargable (D14 en `CONTEXT.md`; objetivo D14, pendiente
+  T3: hoy el código usa `híbrido` en todas las plataformas). Los cambios de
   endpointing deben ir con tests que simulen pausas.
 - **TTS**: mantén el streaming, el recorte de silencios y el hueco corto
   entre frases. No bloquees la UI.

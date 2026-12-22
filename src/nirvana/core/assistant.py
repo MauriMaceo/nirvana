@@ -274,6 +274,20 @@ class Assistant:
 
     # --- reconocimiento ------------------------------------------------
 
+    def calibrated_pause_seconds(self) -> float | None:
+        """Devuelve la pausa de duda calibrada del STT, si está disponible."""
+        with self._lock:
+            stt = self._stt
+        if stt is None:
+            return None
+        getter = getattr(stt, "doubt_seconds", None)
+        if not callable(getter):
+            return None
+        value = getter()
+        if value is None:
+            return None
+        return float(value)
+
     def listen(self, **kwargs) -> str:
         if self._stt is None:
             raise RuntimeError("No hay motor de reconocimiento de voz.")

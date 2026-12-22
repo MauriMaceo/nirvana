@@ -121,6 +121,15 @@ class FakeSTT:
         self.wake_running = False
 
 
+class FakePauseSTT(FakeSTT):
+    def __init__(self, seconds: float | None):
+        super().__init__()
+        self.seconds = seconds
+
+    def doubt_seconds(self) -> float | None:
+        return self.seconds
+
+
 def make_catalog(tmp_path: Path) -> VoiceCatalog:
     path = tmp_path / "catalog.toml"
     path.write_text(
@@ -287,6 +296,36 @@ def test_assistant_wake_word_delegates_to_stt(tmp_path: Path):
     new.wake.phrases = "oye nirvana, hey"
     assistant.apply_config(new)
     assert assistant.wake_words() == ["Nirvana", "oye nirvana", "hey"]
+
+
+def test_calibrated_pause_seconds_delegates_to_stt(tmp_path: Path):
+    config = AppConfig()
+    assistant = Assistant(
+        config,
+        InMemoryStore(config),
+        make_catalog(tmp_path),
+        tmp_path,
+        chat_model_factory=lambda cfg: FakeModel(),
+        tts_factory=lambda cfg, voice: FakeTTS(voice),
+        stt=FakePauseSTT(1.42),
+    )
+    assert assistant.calibrated_pause_seconds() == 1.42
+
+
+def test_calibrated_pause_seconds_returns_none_when_stt_returns_none(
+    tmp_path: Path,
+):
+    config = AppConfig()
+    assistant = Assistant(
+        config,
+        InMemoryStore(config),
+        make_catalog(tmp_path),
+        tmp_path,
+        chat_model_factory=lambda cfg: FakeModel(),
+        tts_factory=lambda cfg, voice: FakeTTS(voice),
+        stt=FakePauseSTT(None),
+    )
+    assert assistant.calibrated_pause_seconds() is None
 
 
 def test_assistant_is_speaking_delegates_to_tts(tmp_path: Path):

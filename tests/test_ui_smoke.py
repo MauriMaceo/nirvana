@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from nirvana.adapters.ui.qt.app import MainWindow
 from nirvana.adapters.ui.qt.settings import SettingsDialog
@@ -246,6 +246,56 @@ def test_settings_dialog_filters_voices_by_gender(qapp):
     ]
     assert "es_AR-daniela-high" in voices
     assert "es_ES-davefx-medium" not in voices
+
+
+def test_settings_dialog_shows_calibrated_pause(qapp, monkeypatch):
+    monkeypatch.delenv("NIRVANA_STT_PAUSA", raising=False)
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    dialog = SettingsDialog(
+        AppConfig(), catalog, calibrated_pause_seconds=1.42
+    )
+    dialog.show()
+    qapp.processEvents()
+
+    labels = [label.text() for label in dialog.findChildren(QLabel)]
+    assert "Pausa de duda: 1.42 s" in labels
+    assert (
+        "Se calcula automáticamente a partir de tus pausas al hablar."
+        in labels
+    )
+    assert dialog.pause_override_label.isVisible() is False
+    dialog.close()
+
+
+def test_settings_dialog_shows_pause_placeholder(qapp, monkeypatch):
+    monkeypatch.delenv("NIRVANA_STT_PAUSA", raising=False)
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    dialog = SettingsDialog(AppConfig(), catalog)
+    labels = [label.text() for label in dialog.findChildren(QLabel)]
+    assert "Pausa de duda: —" in labels
+    dialog.close()
+
+
+def test_settings_dialog_shows_pause_override_note(qapp, monkeypatch):
+    monkeypatch.setenv("NIRVANA_STT_PAUSA", "1.35")
+    catalog = VoiceCatalog.from_file(
+        Path(__file__).parent.parent / "voices" / "catalog.toml"
+    )
+    dialog = SettingsDialog(
+        AppConfig(), catalog, calibrated_pause_seconds=1.35
+    )
+    dialog.show()
+    qapp.processEvents()
+
+    labels = [label.text() for label in dialog.findChildren(QLabel)]
+    assert "Pausa de duda: 1.35 s" in labels
+    assert "Fijado por variable de entorno" in labels
+    assert dialog.pause_override_label.isVisible() is True
+    dialog.close()
 
 
 def test_settings_dialog_edits_auto_conversation(qapp):

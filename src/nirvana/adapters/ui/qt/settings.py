@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -45,6 +46,8 @@ class SettingsDialog(QDialog):
         config: AppConfig,
         catalog: VoiceCatalog,
         parent: QWidget | None = None,
+        *,
+        calibrated_pause_seconds: float | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Ajustes de Nirvana")
@@ -55,6 +58,11 @@ class SettingsDialog(QDialog):
         self._config = copy.deepcopy(config)
         self._catalog = catalog
         self._result_config: AppConfig | None = None
+        self._calibrated_pause_seconds = calibrated_pause_seconds
+        #//LocalSTT detecta el override; aqui solo se refleja en la nota//
+        self._pause_overridden = bool(
+            os.environ.get("NIRVANA_STT_PAUSA", "").strip()
+        )
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -181,6 +189,21 @@ class SettingsDialog(QDialog):
 
         self.tts_check = QCheckBox("Responder con audio cuando la entrada sea por micrófono")
         form.addRow("", self.tts_check)
+
+        self.pause_value_label = QLabel()
+        self.pause_value_label.setObjectName("PauseCalibratedValue")
+        form.addRow("", self.pause_value_label)
+
+        self.pause_hint_label = QLabel(
+            "Se calcula automáticamente a partir de tus pausas al hablar."
+        )
+        self.pause_hint_label.setObjectName("FieldHint")
+        self.pause_hint_label.setWordWrap(True)
+        form.addRow("", self.pause_hint_label)
+
+        self.pause_override_label = QLabel("Fijado por variable de entorno")
+        self.pause_override_label.setObjectName("FieldHint")
+        form.addRow("", self.pause_override_label)
         return group
 
     def _build_wake_group(self) -> QGroupBox:
@@ -249,6 +272,19 @@ class SettingsDialog(QDialog):
         self._update_wake_state(self._config.wake.enabled)
         self._select_data(self.theme_combo, self._config.ui.theme)
         self.font_spin.setValue(self._config.ui.font_size)
+        self._update_pause_state()
+
+    def _update_pause_state(self) -> None:
+        value = self._calibrated_pause_seconds
+        if value is None:
+            self.pause_value_label.setText("Pausa de duda: —")
+        else:
+            self.pause_value_label.setText(
+                f"Pausa de duda: {float(value):.2f} s"
+            )
+        overridden = self._pause_overridden and value is not None
+        self.pause_hint_label.setVisible(not overridden)
+        self.pause_override_label.setVisible(overridden)
 
     def _refresh_voices(self, preferred: str | None = None) -> None:
         if not hasattr(self, "voice_combo"):
