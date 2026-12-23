@@ -55,6 +55,8 @@ def test_cancel_desbloquea_read_aunque_no_lleguen_tokens(adapter):
     worker = threading.Thread(target=run)
     worker.start()
     assert stream.started.wait(timeout=2)
+    time.sleep(0.1)
+    assert worker.is_alive()
     inicio = time.monotonic()
     model.request_cancel()
     worker.join(timeout=2)
