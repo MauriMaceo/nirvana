@@ -13,6 +13,12 @@ from collections.abc import Iterator, Sequence
 from ...config import resolve_api_key
 from ...core.models import GenerationOptions, LLMSettings, Message
 from ...core.prompt import CONTINUATION_PROMPT
+from .retry import (
+    has_content,
+    retry_after_seconds,
+    retry_delays_for,
+    stream_with_retries,
+)
 
 KNOWN_MODELS = (
     "qwen/qwen3.8-27b",
@@ -76,11 +82,14 @@ class GroqChatModel:
 
         texto_completo = ""
         for intento in range(max_continuations + 1):
-            stream = self._create_stream(client, msgs, max_tokens)
             fragmento = ""
             finish_reason = ""
 
-            for chunk in stream:
+            for chunk in stream_with_retries(
+                lambda: self._create_stream(client, msgs, max_tokens),
+                retry_after=retry_after_seconds,
+                is_token=has_content,
+            ):
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta.content
@@ -137,7 +146,10 @@ class GroqChatModel:
         except Exception as exc:
             #//Algunos modelos no aceptan reasoning_effort. Reintentar sin//
             #//él mantiene el adaptador útil para más modelos//
-            if "reasoning_effort" in str(exc).lower():
+            if (
+                "reasoning_effort" in str(exc).lower()
+                and retry_delays_for(exc) is None
+            ):
                 kwargs.pop("reasoning_effort", None)
                 return client.chat.completions.create(**kwargs)
             raise

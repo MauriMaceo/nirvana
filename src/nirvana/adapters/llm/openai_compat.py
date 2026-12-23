@@ -14,6 +14,12 @@ from collections.abc import Iterator, Sequence
 from ...config import resolve_api_key, resolve_base_url
 from ...core.models import GenerationOptions, LLMSettings, Message
 from ...core.prompt import CONTINUATION_PROMPT
+from .retry import (
+    has_content,
+    retry_after_seconds,
+    retry_delays_for,
+    stream_with_retries,
+)
 
 
 class OpenAICompatChatModel:
@@ -89,23 +95,23 @@ class OpenAICompatChatModel:
         for intento in range(max_continuations + 1):
             if self._cancel_event.is_set():
                 return
-            stream = self._create_stream(client, msgs, max_tokens)
             fragmento = ""
             finish_reason = ""
-            try:
-                for chunk in stream:
-                    if self._cancel_event.is_set():
-                        return
-                    if not chunk.choices:
-                        continue
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        fragmento += delta
-                        yield delta
-                    if chunk.choices[0].finish_reason:
-                        finish_reason = chunk.choices[0].finish_reason
-            finally:
-                self._close_stream(stream)
+            for chunk in stream_with_retries(
+                lambda: self._create_stream(client, msgs, max_tokens),
+                retry_after=retry_after_seconds,
+                is_token=has_content,
+            ):
+                if self._cancel_event.is_set():
+                    return
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content
+                if delta:
+                    fragmento += delta
+                    yield delta
+                if chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
 
             if finish_reason != "length":
                 return
@@ -153,19 +159,13 @@ class OpenAICompatChatModel:
         except Exception as exc:
             #//Algunos backends compatibles no aceptan reasoning_effort;//
             #//reintentar sin el mantiene el adaptador usable para todos//
-            if "reasoning_effort" in str(exc).lower():
+            if (
+                "reasoning_effort" in str(exc).lower()
+                and retry_delays_for(exc) is None
+            ):
                 kwargs.pop("reasoning_effort", None)
                 return client.chat.completions.create(**kwargs)
             raise
-
-    @staticmethod
-    def _close_stream(stream) -> None:
-        closer = getattr(stream, "close", None)
-        if callable(closer):
-            try:
-                closer()
-            except Exception:
-                pass
 
     @staticmethod
     def _as_dict(message: Message | dict) -> dict:
