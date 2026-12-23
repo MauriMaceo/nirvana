@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +15,10 @@ from . import APP_ID
 from .core.models import AssistantProfile, LLMSettings, Voice
 
 _ENV_LOADED = False
+VOSK_MODEL_DIRNAME = "vosk-model-small-es-0.42"
+NEMO_MODEL_DIRNAME = (
+    "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+)
 
 
 def _env(*names: str, default: str = "") -> str:
@@ -34,27 +39,49 @@ def find_project_root() -> Path | None:
     return None
 
 
+def is_frozen_build() -> bool:
+    #//PyInstaller marca sys.frozen al ejecutar el binario empaquetado//
+    return bool(getattr(sys, "frozen", False))
+
+
+def _development_root() -> Path | None:
+    #//Fallback de repo solo en desarrollo; nunca dentro de un build congelado//
+    if is_frozen_build():
+        return None
+    candidate = Path(__file__).resolve().parents[2]
+    if (candidate / "pyproject.toml").exists() or (candidate / ".git").exists():
+        return candidate
+    return None
+
+
 def default_voices_dir() -> Path:
     env = _env("NIRVANA_VOICES_DIR")
     if env:
         return Path(env).expanduser().resolve()
-    root = find_project_root()
+    data_dir = default_data_dir() / "voices"
+    if is_frozen_build() or data_dir.exists():
+        return data_dir
+    root = _development_root()
     if root is not None and (root / "voices").exists():
         return root / "voices"
-    return Path(user_data_dir(APP_ID)) / "voices"
+    return data_dir
 
 
 def default_catalog_path() -> Path:
     env = _env("NIRVANA_VOICES_CATALOG")
     if env:
         return Path(env).expanduser().resolve()
-    root = find_project_root()
-    if root is not None and (root / "voices" / "catalog.toml").exists():
-        return root / "voices" / "catalog.toml"
+    data_catalog = default_data_dir() / "catalog.toml"
+    if data_catalog.exists():
+        return data_catalog
+    if not is_frozen_build():
+        root = _development_root()
+        if root is not None and (root / "voices" / "catalog.toml").exists():
+            return root / "voices" / "catalog.toml"
     packaged = Path(__file__).resolve().parent / "data" / "catalog.toml"
     if packaged.exists():
         return packaged
-    return Path(user_data_dir(APP_ID)) / "catalog.toml"
+    return data_catalog
 
 
 def icons_dir() -> Path:
@@ -71,6 +98,11 @@ def default_config_path() -> Path:
 
 def default_data_dir() -> Path:
     return Path(user_data_dir(APP_ID))
+
+
+def default_models_dir() -> Path:
+    #//Destino canónico de los modelos descargados por manifiesto//
+    return default_data_dir() / "models"
 
 
 def default_state_dir() -> Path:
@@ -90,6 +122,8 @@ def load_environment() -> None:
     if _ENV_LOADED:
         return
     _ENV_LOADED = True
+    if is_frozen_build():
+        return
     root = find_project_root()
     if root is None:
         return
@@ -101,7 +135,7 @@ def load_environment() -> None:
 
         load_dotenv(dotenv_path=env_path, override=False)
     except Exception:
-        # Fallback mínimo si python-dotenv no está disponible.
+        #//Fallback mínimo si python-dotenv no está disponible//
         try:
             for line in env_path.read_text(encoding="utf-8").splitlines():
                 line = line.strip()
@@ -244,23 +278,55 @@ def env_overrides() -> dict[str, Any]:
     return result
 
 
+def resolve_vosk_model() -> Path:
+    """Ruta del modelo Vosk activo (entorno → data_dir → repo en desarrollo)."""
+    env = _env("NIRVANA_VOSK_MODEL")
+    if env:
+        return Path(env).expanduser()
+    candidate = default_models_dir() / VOSK_MODEL_DIRNAME
+    if is_frozen_build() or candidate.exists():
+        return candidate
+    root = _development_root()
+    if root is not None:
+        repo = root / "models" / VOSK_MODEL_DIRNAME
+        if repo.exists():
+            return repo
+    return candidate
+
+
+def resolve_nemo_model() -> Path:
+    """Ruta del modelo NeMo/sherpa activo (entorno → data_dir → repo)."""
+    env = _env("NIRVANA_STT_MODEL")
+    if env:
+        return Path(env).expanduser()
+    candidate = default_models_dir() / NEMO_MODEL_DIRNAME
+    if is_frozen_build() or candidate.exists():
+        return candidate
+    root = _development_root()
+    if root is not None:
+        repo = root / "models" / NEMO_MODEL_DIRNAME
+        if repo.exists():
+            return repo
+    return candidate
+
+
+def resolve_voice_file(voice: Voice) -> Path:
+    """Ruta del .onnx de una voz (entorno → data_dir → repo en desarrollo)."""
+    filename = voice.filename
+    env = _env("NIRVANA_VOICES_DIR")
+    if env:
+        return Path(env).expanduser().resolve() / filename
+    candidate = default_data_dir() / "voices" / filename
+    if is_frozen_build() or candidate.exists():
+        return candidate
+    root = _development_root()
+    if root is not None:
+        repo = root / "voices" / filename
+        if repo.exists():
+            return repo
+    return candidate
+
+
 def stt_model_paths() -> tuple[Path, Path]:
     """Rutas de los modelos Vosk y NeMo."""
-    root = find_project_root() or Path.cwd()
-    vosk = Path(
-        _env(
-            "NIRVANA_VOSK_MODEL",
-            default=str(root / "models" / "vosk-model-small-es-0.42"),
-        )
-    )
-    nemo = Path(
-        _env(
-            "NIRVANA_STT_MODEL",
-            default=str(
-                root
-                / "models"
-                / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
-            ),
-        )
-    )
-    return vosk, nemo
+    return resolve_vosk_model(), resolve_nemo_model()

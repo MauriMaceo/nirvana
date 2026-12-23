@@ -1,0 +1,104 @@
+#//Manifiesto de assets descargables: fuente canónica de metadatos//
+#//Los destinos son relativos a default_data_dir()//
+
+[[assets]]
+#//Vosk small-es: requerido en Windows y Linux; no viaja en el instalador//
+id = "vosk-small-es"
+kind = "stt"
+engine = "vosk"
+url = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
+archive = "zip"
+sha256 = "09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f"
+size_bytes = 39817833
+dest = "models/vosk-model-small-es-0.42"
+license = "Apache-2.0"
+required_on = ["windows", "linux"]
+
+[[assets]]
+#//NeMo/sherpa: descarga opcional en Windows y Linux//
+id = "nemo-es-int8"
+kind = "stt"
+engine = "sherpa"
+optional = true
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8.tar.bz2"
+archive = "tar.bz2"
+sha256 = "d6d29ffd560c366da1b177b71e79d8733a9a9910dd1ace282d9bfae94e056210"
+size_bytes = 107246685
+dest = "models/sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+license = "CC-BY-4.0"
+required_on = []
+
+[[assets]]
+#//Voz Piper argentina (femenina, alta calidad) y su configuración//
+id = "es_AR-daniela-high"
+kind = "tts-voice"
+engine = "piper"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/es_AR-daniela-high.onnx"
+archive = "none"
+sha256 = "7ceb1fc0dab349418c5b54a639ae9ee595212d7c9ea422220d8419163d5cc985"
+size_bytes = 114199011
+dest = "voices/es_AR-daniela-high.onnx"
+license = "CC-BY-4.0"
+required_on = ["windows", "linux"]
+
+[[assets]]
+id = "es_AR-daniela-high-json"
+kind = "tts-voice"
+engine = "piper"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/es_AR-daniela-high.onnx.json"
+archive = "none"
+sha256 = "aedbf69647e1d754c62ecf8e0366ca5f16af3e768e3c6b5329af6eb6bde3852b"
+size_bytes = 7248
+dest = "voices/es_AR-daniela-high.onnx.json"
+license = "CC-BY-4.0"
+required_on = ["windows", "linux"]
+
+[[assets]]
+#//Voz Piper mexicana (femenina, alta calidad) y su configuración//
+id = "es_MX-claude-high"
+kind = "tts-voice"
+engine = "piper"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx"
+archive = "none"
+sha256 = "3ef40a71ea63852cd8ab7e6fa7d2ecdcfa67a0b47c9c48e3f10e02ee02083ea0"
+size_bytes = 63122309
+dest = "voices/es_MX-claude-high.onnx"
+license = "CC-BY-4.0"
+required_on = ["windows", "linux"]
+
+[[assets]]
+id = "es_MX-claude-high-json"
+kind = "tts-voice"
+engine = "piper"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json"
+archive = "none"
+sha256 = "1afc81f703c0e4cb3b4d7c0dca096b8b54a98806807f0170cf5eb5557723c12d"
+size_bytes = 4963
+dest = "voices/es_MX-claude-high.onnx.json"
+license = "CC-BY-4.0"
+required_on = ["windows", "linux"]
+
+[[assets]]
+#//Voz Piper española (masculina, calidad media) y su configuración//
+id = "es_ES-davefx-medium"
+kind = "tts-voice"
+engine = "piper"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx"
+archive = "none"
+sha256 = "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07"
+size_bytes = 63221984
+dest = "voices/es_ES-davefx-medium.onnx"
+license = "CC-BY-4.0"
+required_on = ["windows", "linux"]
+
+[[assets]]
+id = "es_ES-davefx-medium-json"
+kind = "tts-voice"
+engine = "piper"
+url = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json"
+archive = "none"
+sha256 = "7d82d069eccca0f87963bd23c33166fe1ef6d24a6b231543931bfe692397f256"
+size_bytes = 6175
+dest = "voices/es_ES-davefx-medium.onnx.json"
+license = "CC-BY-4.0"
+required_on = ["windows", "linux"]

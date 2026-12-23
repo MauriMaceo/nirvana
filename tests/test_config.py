@@ -145,3 +145,189 @@ def test_default_state_dir_idempotent(tmp_path, monkeypatch):
     a = default_state_dir()
     b = default_state_dir()
     assert a == b
+
+
+def _make_fake_repo(tmp_path: Path):
+    repo = tmp_path / "repo"
+    voices = repo / "voices"
+    voices.mkdir(parents=True)
+    (voices / "catalog.toml").write_text(
+        """[[voices]]
+id = "voz-repo"
+label = "Voz repo"
+language = "es"
+gender = "female"
+engine = "piper"
+file = "voz-repo.onnx"
+quality = "high"
+""",
+        encoding="utf-8",
+    )
+    (voices / "voz-repo.onnx").write_bytes(b"onnx")
+    (repo / "models" / "vosk-model-small-es-0.42").mkdir(parents=True)
+    (repo / "models" / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8").mkdir(
+        parents=True
+    )
+    return repo
+
+
+def test_asset_resolution_dev_falls_back_to_repo(tmp_path, monkeypatch):
+    import nirvana.config as config
+
+    repo = _make_fake_repo(tmp_path)
+    monkeypatch.delenv("NIRVANA_VOSK_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_STT_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_VOICES_DIR", raising=False)
+    monkeypatch.delenv("NIRVANA_VOICES_CATALOG", raising=False)
+    monkeypatch.setattr(config, "default_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(config, "is_frozen_build", lambda: False)
+    monkeypatch.setattr(config, "_development_root", lambda: repo)
+    assert config.default_models_dir() == tmp_path / "data" / "models"
+    assert config.resolve_vosk_model() == (
+        repo / "models" / "vosk-model-small-es-0.42"
+    )
+    assert config.resolve_nemo_model() == (
+        repo
+        / "models"
+        / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+    )
+    assert config.default_voices_dir() == repo / "voices"
+    assert config.default_catalog_path() == repo / "voices" / "catalog.toml"
+    voice = config.VoiceCatalog.from_file(
+        repo / "voices" / "catalog.toml"
+    ).voices[0]
+    assert config.resolve_voice_file(voice) == repo / "voices" / "voz-repo.onnx"
+
+
+def test_asset_resolution_frozen_never_uses_repo(tmp_path, monkeypatch):
+    import nirvana.config as config
+
+    repo = _make_fake_repo(tmp_path)
+    monkeypatch.delenv("NIRVANA_VOSK_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_STT_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_VOICES_DIR", raising=False)
+    monkeypatch.delenv("NIRVANA_VOICES_CATALOG", raising=False)
+    monkeypatch.setattr(config, "default_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(config, "is_frozen_build", lambda: True)
+    monkeypatch.setattr(config, "_development_root", lambda: repo)
+    data = tmp_path / "data"
+    assert config.resolve_vosk_model() == (
+        data / "models" / "vosk-model-small-es-0.42"
+    )
+    assert config.resolve_nemo_model() == (
+        data
+        / "models"
+        / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+    )
+    assert config.default_voices_dir() == data / "voices"
+    voice = config.VoiceCatalog.from_file(
+        repo / "voices" / "catalog.toml"
+    ).voices[0]
+    assert config.resolve_voice_file(voice) == (
+        data / "voices" / voice.filename
+    )
+    packaged = (
+        Path(config.__file__).resolve().parent / "data" / "catalog.toml"
+    )
+    assert packaged.exists()
+    assert config.default_catalog_path() == packaged
+
+
+def test_packaged_catalog_resolves_relative_to_file_in_dev(tmp_path, monkeypatch):
+    import nirvana.config as config
+
+    monkeypatch.delenv("NIRVANA_VOICES_CATALOG", raising=False)
+    monkeypatch.setattr(config, "default_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(config, "is_frozen_build", lambda: False)
+    monkeypatch.setattr(config, "_development_root", lambda: None)
+    packaged = (
+        Path(config.__file__).resolve().parent / "data" / "catalog.toml"
+    )
+    assert config.default_catalog_path() == packaged
+    assert config.default_voices_dir() == tmp_path / "data" / "voices"
+
+
+def test_asset_resolution_env_overrides_data_and_repo(tmp_path, monkeypatch):
+    import nirvana.config as config
+
+    repo = _make_fake_repo(tmp_path)
+    monkeypatch.setattr(config, "default_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(config, "is_frozen_build", lambda: False)
+    monkeypatch.setattr(config, "_development_root", lambda: repo)
+    monkeypatch.setenv("NIRVANA_VOSK_MODEL", str(tmp_path / "vosk-env"))
+    monkeypatch.setenv("NIRVANA_STT_MODEL", str(tmp_path / "nemo-env"))
+    monkeypatch.setenv("NIRVANA_VOICES_DIR", str(tmp_path / "voices-env"))
+    assert config.resolve_vosk_model() == tmp_path / "vosk-env"
+    assert config.resolve_nemo_model() == tmp_path / "nemo-env"
+    voice = config.VoiceCatalog.from_file(
+        repo / "voices" / "catalog.toml"
+    ).voices[0]
+    assert config.resolve_voice_file(voice) == (
+        tmp_path / "voices-env" / voice.filename
+    )
+
+
+def test_asset_resolution_prefers_data_dir_over_repo(tmp_path, monkeypatch):
+    import nirvana.config as config
+
+    repo = _make_fake_repo(tmp_path)
+    data = tmp_path / "data"
+    (data / "models" / "vosk-model-small-es-0.42").mkdir(parents=True)
+    (data / "models" / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8").mkdir(
+        parents=True
+    )
+    (data / "voices").mkdir(parents=True)
+    (data / "voices" / "voz-repo.onnx").write_bytes(b"data")
+    monkeypatch.delenv("NIRVANA_VOSK_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_STT_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_VOICES_DIR", raising=False)
+    monkeypatch.setattr(config, "default_data_dir", lambda: data)
+    monkeypatch.setattr(config, "is_frozen_build", lambda: False)
+    monkeypatch.setattr(config, "_development_root", lambda: repo)
+    assert config.resolve_vosk_model() == (
+        data / "models" / "vosk-model-small-es-0.42"
+    )
+    assert config.resolve_nemo_model() == (
+        data
+        / "models"
+        / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+    )
+    assert config.default_voices_dir() == data / "voices"
+    voice = config.VoiceCatalog.from_file(
+        repo / "voices" / "catalog.toml"
+    ).voices[0]
+    assert config.resolve_voice_file(voice) == data / "voices" / voice.filename
+
+
+def test_asset_resolution_missing_data_returns_data_dir_candidate(
+    tmp_path, monkeypatch
+):
+    import nirvana.config as config
+
+    monkeypatch.delenv("NIRVANA_VOSK_MODEL", raising=False)
+    monkeypatch.delenv("NIRVANA_STT_MODEL", raising=False)
+    monkeypatch.setattr(config, "default_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(config, "is_frozen_build", lambda: False)
+    monkeypatch.setattr(config, "_development_root", lambda: tmp_path / "repo")
+    data = tmp_path / "data"
+    assert config.resolve_vosk_model() == (
+        data / "models" / "vosk-model-small-es-0.42"
+    )
+    assert config.resolve_nemo_model() == (
+        data
+        / "models"
+        / "sherpa-onnx-nemo-fast-conformer-transducer-es-1424-int8"
+    )
+
+
+def test_load_environment_ignored_en_frozen(tmp_path, monkeypatch):
+    import nirvana.config as config
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("NIRVANA_FROZEN_TEST=1\n", encoding="utf-8")
+    monkeypatch.setattr(config, "find_project_root", lambda: tmp_path)
+    monkeypatch.setattr(config, "is_frozen_build", lambda: True)
+    monkeypatch.setattr(config, "_ENV_LOADED", False)
+    monkeypatch.delenv("NIRVANA_FROZEN_TEST", raising=False)
+    config.load_environment()
+    assert "NIRVANA_FROZEN_TEST" not in __import__("os").environ
