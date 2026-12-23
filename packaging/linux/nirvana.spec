@@ -19,6 +19,7 @@ a = Analysis(
         "piper.config",
         "sounddevice",
         "groq",
+        "openai",
         "dotenv",
     ]
     + vosk_hiddenimports,

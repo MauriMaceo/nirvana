@@ -163,6 +163,16 @@ def resolve_api_key(settings: LLMSettings) -> str:
     return value
 
 
+def resolve_base_url(settings: LLMSettings) -> str:
+    """Devuelve la URL base configurada o la del entorno para OpenAI-compatible."""
+    load_environment()
+    if settings.base_url:
+        return settings.base_url.strip()
+    if settings.provider.lower() == "openai":
+        return _env("NIRVANA_OPENAI_BASE_URL", "OPENAI_BASE_URL")
+    return ""
+
+
 @dataclass(frozen=True)
 class VoiceCatalog:
     """Catálogo de voces declarado en TOML."""

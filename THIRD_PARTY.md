@@ -10,6 +10,7 @@ redistribución.
 | Componente | Uso | Licencia | Fuente |
 | :--- | :--- | :--- | :--- |
 | groq (SDK Python) | Cliente del proveedor Groq | Apache-2.0 | pypi.org/project/groq |
+| openai (SDK Python) | Cliente OpenAI-compatible (OpenAI, Ollama, vLLM, etc.) | Apache-2.0 | pypi.org/project/openai |
 | python-dotenv | Carga opcional de `.env` en desarrollo | BSD-3-Clause | pypi.org/project/python-dotenv |
 | piper-tts | Síntesis de voz local | MIT | github.com/rhasspy/piper |
 | espeak-ng (datos/NG en el wheel de piper) | Backend fonético de Piper | GPL-3.0-or-later | github.com/espeak-ng/espeak-ng |
@@ -21,7 +22,7 @@ redistribución.
 | PySide6 / Qt 6 | Interfaz gráfica | LGPL-3.0 (con componentes GPL-3.0) | qt.io |
 | platformdirs | Rutas XDG/Windows | MIT | github.com/platformdirs/platformdirs |
 | tomli-w | Escritura TOML | MIT | github.com/hukkin/tomli-w |
-| pydantic / httpx / anyio / certifi (arrastre del SDK Groq) | Transporte del proveedor | MIT / BSD-3 / MIT / MPL-2.0 | PyPI |
+| pydantic / httpx / anyio / certifi / distro / jiter / tqdm (arrastre de los SDK Groq y OpenAI) | Transporte de proveedores | MIT / BSD-3 / Apache-2 / MPL-2.0 | PyPI |
 
 ## Modelos y voces descargables (nunca dentro del instalador)
 

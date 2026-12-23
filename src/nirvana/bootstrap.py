@@ -9,22 +9,16 @@ from pathlib import Path
 from .adapters.assets.downloader import AssetManager
 from .adapters.config.toml_store import TomlProfileStore
 from .adapters.llm.groq import GroqChatModel
+from .adapters.llm.openai_compat import OpenAICompatChatModel
 from .adapters.stt.local import LocalSTT
 from .adapters.tts.piper import PiperTTS
 from .config import VoiceCatalog, default_state_dir, default_voices_dir
 from .core.assistant import Assistant
-from .core.models import AppConfig, Voice
+from .core.models import AppConfig, LLMSettings, Voice
+from .core.ports import ChatModel
 
-PROVIDERS = ("groq",)
 
-
-def _make_chat_model(config: AppConfig):
-    settings = config.llm
-    if settings.provider not in PROVIDERS:
-        raise ValueError(
-            f"Proveedor conversacional no soportado: {settings.provider!r}. "
-            f"Disponibles: {', '.join(PROVIDERS)}."
-        )
+def _make_groq_model(settings: LLMSettings) -> GroqChatModel:
     return GroqChatModel(
         model=settings.model,
         api_key=settings.api_key,
@@ -33,6 +27,44 @@ def _make_chat_model(config: AppConfig):
         max_continuations=settings.max_continuations,
         thinking=settings.thinking,
     )
+
+
+def _make_openai_model(settings: LLMSettings) -> OpenAICompatChatModel:
+    return OpenAICompatChatModel(
+        model=settings.model,
+        api_key=settings.api_key,
+        base_url=settings.base_url,
+        max_tokens=settings.max_tokens,
+        max_continuations=settings.max_continuations,
+        thinking=settings.thinking,
+    )
+
+
+PROVIDER_FACTORIES = {
+    "groq": _make_groq_model,
+    "openai": _make_openai_model,
+}
+PROVIDERS = tuple(PROVIDER_FACTORIES)
+
+
+def build_llm(
+    provider: str,
+    config: AppConfig | LLMSettings,
+) -> ChatModel:
+    """Construye el adaptador ChatModel registrado para ``provider``."""
+    settings = config.llm if isinstance(config, AppConfig) else config
+    key = (provider or "").strip().lower()
+    factory = PROVIDER_FACTORIES.get(key)
+    if factory is None:
+        raise ValueError(
+            f"Proveedor conversacional no soportado: {provider!r}. "
+            f"Disponibles: {', '.join(PROVIDERS)}."
+        )
+    return factory(settings.normalized())
+
+
+def _make_chat_model(config: AppConfig):
+    return build_llm(config.llm.provider, config)
 
 
 def build_assistant(

@@ -331,3 +331,43 @@ def test_load_environment_ignored_en_frozen(tmp_path, monkeypatch):
     monkeypatch.delenv("NIRVANA_FROZEN_TEST", raising=False)
     config.load_environment()
     assert "NIRVANA_FROZEN_TEST" not in __import__("os").environ
+
+
+def test_resolve_api_key_openai_prioriza_explicita_y_entorno(monkeypatch):
+    import nirvana.config as config
+
+    monkeypatch.setattr(config, "load_environment", lambda: None)
+    monkeypatch.delenv("NIRVANA_OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "clave-estandar")
+    monkeypatch.setenv("NIRVANA_OPENAI_API_KEY", "clave-nirvana")
+    assert config.resolve_api_key(LLMSettings(provider="openai")) == (
+        "clave-nirvana"
+    )
+    assert config.resolve_api_key(
+        LLMSettings(provider="openai", api_key="explicita")
+    ) == "explicita"
+    monkeypatch.delenv("NIRVANA_OPENAI_API_KEY")
+    assert config.resolve_api_key(LLMSettings(provider="openai")) == (
+        "clave-estandar"
+    )
+
+
+def test_resolve_base_url_openai_desde_config_y_entorno(monkeypatch):
+    import nirvana.config as config
+
+    monkeypatch.setattr(config, "load_environment", lambda: None)
+    monkeypatch.delenv("NIRVANA_OPENAI_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    assert config.resolve_base_url(
+        LLMSettings(provider="openai", base_url="http://explicita/v1")
+    ) == "http://explicita/v1"
+    assert config.resolve_base_url(LLMSettings(provider="groq")) == ""
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://entorno/v1")
+    assert config.resolve_base_url(LLMSettings(provider="openai")) == (
+        "http://entorno/v1"
+    )
+    monkeypatch.setenv("NIRVANA_OPENAI_BASE_URL", "http://nirvana/v1")
+    assert config.resolve_base_url(LLMSettings(provider="openai")) == (
+        "http://nirvana/v1"
+    )

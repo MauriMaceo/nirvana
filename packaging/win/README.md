@@ -18,7 +18,7 @@ Windows (local o runner de T10); desde Linux solo se mantiene este material.
 ## Composición esperada del instalador
 
 - Contenido: solo el onedir de `dist/windows/Nirvana` (app con PySide6,
-  vosk, sherpa-onnx, piper-tts, sounddevice, NumPy y el SDK de Groq).
+  vosk, sherpa-onnx, piper-tts, sounddevice, NumPy y los SDK de Groq y OpenAI).
 - Iconos: `SetupIconFile` y `UninstallDisplayIcon` desde
   `packaging/icons/generated/nirvana.ico`; el ejecutable lleva el mismo ICO
   embebido por el spec de PyInstaller.
