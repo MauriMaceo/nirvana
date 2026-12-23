@@ -10,10 +10,16 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator
 
+from ..config import resolve_llm_context_tokens
 from .depth import classify_depth, context_limit, generation_options
 from .models import AssistantProfile, LLMSettings, Message
 from .ports import ChatModel
 from .prompt import build_system_prompt
+
+
+def estimate_tokens(text: str) -> int:
+    """Estimación aproximada de tokens sin tokenizer (4 chars/token + rol)."""
+    return len(text) // 4 + 4
 
 
 class Conversation:
@@ -32,12 +38,17 @@ class Conversation:
         max_history: int = 20,
         max_context: int = 10,
         llm: LLMSettings | None = None,
+        max_context_tokens: int | None = None,
     ) -> None:
         self._chat_model = chat_model
         self._profile = profile
         self._max_history = max(2, max_history)
         self._max_context = max(2, min(max_context, self._max_history))
         self._llm = (llm or LLMSettings()).normalized()
+        if max_context_tokens is None:
+            self._max_context_tokens = resolve_llm_context_tokens()
+        else:
+            self._max_context_tokens = max(1, int(max_context_tokens))
         self._history: list[Message] = []
         self._lock = threading.Lock()
 
@@ -84,8 +95,10 @@ class Conversation:
             profile = self._profile
             chat_model = self._chat_model
             llm = self._llm
+            system_prompt = build_system_prompt(profile, depth)
             context = self._context_locked(
-                context_limit(depth, self._max_context)
+                context_limit(depth, self._max_context),
+                system_prompt,
             )
 
         options = generation_options(
@@ -94,7 +107,7 @@ class Conversation:
             max_continuations=llm.max_continuations,
         )
         messages = [
-            Message("system", build_system_prompt(profile, depth)),
+            Message("system", system_prompt),
             *context,
         ]
 
@@ -123,12 +136,29 @@ class Conversation:
                     ):
                         self._history.pop()
 
-    def _context_locked(self, limit: int | None = None) -> list[Message]:
+    def _context_locked(
+        self, limit: int | None = None, system_prompt: str = ""
+    ) -> list[Message]:
         limit = min(limit or self._max_context, self._max_history)
         msgs = list(self._history[-limit:])
         while msgs and msgs[0].role != "user":
             msgs.pop(0)
-        return msgs
+        if not msgs:
+            return []
+
+        budget = self._max_context_tokens
+        used = estimate_tokens(system_prompt)
+        kept: list[Message] = []
+        for message in reversed(msgs):
+            cost = estimate_tokens(message.content)
+            if kept and used + cost > budget:
+                break
+            kept.append(message)
+            used += cost
+        kept.reverse()
+        while kept and kept[0].role != "user":
+            kept.pop(0)
+        return kept
 
     def _trim_locked(self) -> None:
         if len(self._history) > self._max_history:

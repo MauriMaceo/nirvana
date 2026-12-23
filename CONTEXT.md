@@ -387,11 +387,10 @@ reintroducir el atajo.
 
 ## 6. Deuda técnica y riesgos
 
-- **Contexto por mensajes**: un historial de 10 mensajes puede superar el
-  contexto de un modelo pequeño. Falta estimación por tokens.
-- **Sin reintentos para 429/5xx**: un 429 corta el turno; la UI muestra el
-  error. Sí existe un reintento puntual en `groq.py` cuando falla
-  `reasoning_effort`.
+- **Tokenización aproximada**: el presupuesto de contexto usa
+  `len(texto)//4 + 4` tokens por mensaje, sin tokenizer real (D19). Es
+  suficiente para modelos pequeños, pero puede desviarse en idiomas o
+  contenido muy técnico.
 - **Proveedores**: Groq y OpenAI-compatible están cableados; Anthropic,
   Gemini, Responses API y Azure siguen fuera. `api_key` puede persistirse en
   `config.toml` (modo 0600) o resolverse del entorno por proveedor.
@@ -415,9 +414,13 @@ reintroducir el atajo.
   Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
   pendiente todavía de una ejecución verde en runner real; `compileall` y
   lint siguen fuera de CI.
-- **Cancelación depende de recibir token**: con red bloqueada dura hasta
-  timeout=60 s. `OpenAICompatChatModel` expone `request_cancel()` como hook
-  de Fase 3, pero no resuelve aún el bloqueo de red.
+- **Reintentos y cancelación**: política D12 aplicada en ambos adaptadores
+  antes del primer token (429 1/2/4 s máx 3; 5xx 1/2 s máx 2; `Retry-After`
+  en segundos o fecha HTTP). `request_cancel()` cierra el stream activo y
+  desbloquea el read sin esperar token (D19).
+- **Timeouts configurables**: `NIRVANA_LLM_TIMEOUT` y
+  `NIRVANA_LLM_CONNECT_TIMEOUT` (60 s por defecto); el presupuesto de
+  contexto se ajusta con `NIRVANA_LLM_CONTEXT_TOKENS` (6000 por defecto).
 - **`default_data_dir()`**: base de `models/`, `voices/` y del descargador
   de assets; las rutas de datos se resuelven con los helpers de `config.py`.
 - **Licencia**: MIT aplicada (`LICENSE`), `THIRD_PARTY.md` y
@@ -517,8 +520,34 @@ modelo o `base_url`, conservando conversación, STT y TTS. La UI de Ajustes
 muestra selector Groq/OpenAI-compatible, modelo libre y `base_url` solo para
 OpenAI-compatible, con aviso no bloqueante si falta `base_url` o la clave de
 Groq. `OpenAICompatChatModel` replica auto-continuación, reintento sin
-`reasoning_effort` y errores del adaptador Groq; la cancelación independiente
-del token sigue en Fase 3 (solo se deja el hook `request_cancel()`).
+`reasoning_effort`, política D12 y errores del adaptador Groq; la cancelación
+independiente del token vive en D19.
+
+### D19. Robustez de red: cancelación por cierre, timeouts y contexto por tokens
+
+- **Reintentos D12** (`adapters/llm/retry.py`): antes del primer token, 429
+  con backoff 1/2/4 s (máx 3) y 5xx con 1/2 s (máx 2); `Retry-After` válido
+  (segundos o fecha HTTP con `email.utils.parsedate_to_datetime`) sustituye
+  al backoff. Pasado el primer token (o si se agotan los reintentos) el error
+  se propaga con el formato que la UI ya muestra. El reintento por
+  `reasoning_effort` sigue aparte y no consume la política 429/5xx.
+- **Cancelación**: estrategia (a) sin hilo extra: `request_cancel()` marca el
+  evento y cierra el stream activo (`close()`), de modo que un read bloqueado
+  lanza una excepción que el adaptador interpreta como cancelación y termina
+  limpio. El bucle también comprueba el evento entre chunks. El siguiente
+  turno limpia el evento.
+- **Timeouts**: `NIRVANA_LLM_TIMEOUT` (60 s por defecto) y
+  `NIRVANA_LLM_CONNECT_TIMEOUT` (por defecto igual al de petición). Si
+  coinciden se pasa un float al SDK; si difieren se pasa `httpx.Timeout`.
+- **Contexto**: `Conversation` recorta desde los mensajes más antiguos hasta
+  caber en `NIRVANA_LLM_CONTEXT_TOKENS` (6000 por defecto), manteniendo el
+  tope de mensajes de la ventana y el orden cronológico. La estimación es
+  `len(texto)//4 + 4` por mensaje, sin dependencias nuevas.
+
+**Por qué:** evita turnos perdidos por 429/5xx transitorios, un cancel
+bloqueado hasta el timeout y prompts que revientan modelos pequeños. La
+política se concentra en `adapters/llm/retry.py` para no duplicarla entre
+Groq y OpenAI-compatible.
 
 ---
 

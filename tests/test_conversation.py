@@ -134,3 +134,78 @@ def test_quick_reply_uses_shorter_context_window():
     # La respuesta rápida no necesita todo el historial reciente.
     contexto = model.llamadas[-1]
     assert len(contexto) <= 7  # system + hasta 6 mensajes
+
+
+def test_presupuesto_de_contexto_por_tokens_recorta_mas_antiguos():
+    from nirvana.core.conversation import estimate_tokens
+
+    model = FakeChatModel(["ok"])
+    convo = Conversation(
+        model,
+        AssistantProfile(),
+        max_history=20,
+        max_context=10,
+        max_context_tokens=450,
+    )
+    for i in range(8):
+        list(convo.stream_reply(f"pregunta-{i} " + "x" * 180))
+
+    contexto = model.llamadas[-1]
+    mensajes = contexto[1:]
+    assert mensajes, "el contexto no puede quedar vacío"
+    assert mensajes[0].role == "user"
+    assert mensajes[-1].content.startswith("pregunta-7 ")
+    usuarios = [
+        m.content.split()[0]
+        for m in mensajes
+        if m.role == "user"
+    ]
+    indices = [int(u.split("-")[1]) for u in usuarios]
+    assert indices == sorted(indices)
+    assert 0 not in indices
+    total = estimate_tokens(contexto[0].content) + sum(
+        estimate_tokens(m.content) for m in mensajes
+    )
+    assert total <= 450
+
+
+def test_presupuesto_holgado_no_recorta_y_conserva_orden():
+    model = FakeChatModel(["ok"])
+    convo = Conversation(
+        model,
+        AssistantProfile(),
+        max_history=20,
+        max_context=10,
+        max_context_tokens=6000,
+    )
+    for i in range(3):
+        list(convo.stream_reply(f"pregunta-{i}"))
+
+    contexto = model.llamadas[-1]
+    assert [m.content for m in contexto[1:]] == [
+        "pregunta-0",
+        "ok",
+        "pregunta-1",
+        "ok",
+        "pregunta-2",
+    ]
+
+
+def test_presupuesto_de_contexto_lee_variable_de_entorno(monkeypatch):
+    monkeypatch.setenv("NIRVANA_LLM_CONTEXT_TOKENS", "1234")
+    convo = Conversation(FakeChatModel(), AssistantProfile())
+    assert convo._max_context_tokens == 1234
+
+
+def test_config_context_tokens_default_y_override(monkeypatch):
+    import nirvana.config as config
+
+    monkeypatch.setattr(config, "load_environment", lambda: None)
+    monkeypatch.delenv("NIRVANA_LLM_CONTEXT_TOKENS", raising=False)
+    assert config.resolve_llm_context_tokens() == 6000
+    monkeypatch.setenv("NIRVANA_LLM_CONTEXT_TOKENS", "900")
+    assert config.resolve_llm_context_tokens() == 900
+    monkeypatch.setenv("NIRVANA_LLM_CONTEXT_TOKENS", "-3")
+    assert config.resolve_llm_context_tokens() == 6000
+    monkeypatch.setenv("NIRVANA_LLM_CONTEXT_TOKENS", "muchos")
+    assert config.resolve_llm_context_tokens() == 6000

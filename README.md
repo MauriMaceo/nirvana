@@ -21,6 +21,9 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
   corta por límite de tokens.
 - **Profundidad adaptativa** en el núcleo: respuestas rápidas, normales o
   detalladas, con topes de tokens por turno. No depende del proveedor.
+- **Robustez de red**: reintentos 429/5xx con backoff y `Retry-After` antes
+  del primer token, timeouts configurables, cancelación inmediata aunque la
+  red esté bloqueada y presupuesto de contexto por tokens.
 - **TTS local con Piper**: modelo persistente, síntesis por frases,
   reproducción en streaming, recorte de silencios y pausa corta entre
   frases. Barge-in al pulsar el micrófono o enviar otro mensaje.

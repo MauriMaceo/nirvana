@@ -59,15 +59,21 @@ Estado: [##########] 100%
 
 ## Fase 3 — Robustez frente a la red
 
-Estado: [#         ] 10%
+Estado: [##########] 100%
 
 - Reintento previo al primer token ya sembrado en Groq para
   `reasoning_effort`; errores visibles en la UI (hecha)
-- Política D12 completa: 429 con backoff 1/2/4 s (máx 3) y 5xx con 1/2 s
-  (máx 2), respetando `Retry-After`
-- Cancelación del stream sin depender de recibir tokens
-- Timeouts configurables
-- Presupuesto de contexto por tokens (no por número de mensajes)
+- Política D12 completa en ambos adaptadores (`adapters/llm/retry.py`):
+  429 con backoff 1/2/4 s (máx 3), 5xx con 1/2 s (máx 2) y `Retry-After`
+  en segundos o fecha HTTP; solo antes del primer token (hecha;
+  `tests/test_llm_retry.py`)
+- Cancelación del stream sin depender de recibir tokens: `request_cancel()`
+  cierra el stream activo y desbloquea el read (hecha; estrategia (a) en
+  D19, `tests/test_llm_cancel.py`, <2 s con read bloqueado)
+- Timeouts configurables con `NIRVANA_LLM_TIMEOUT` y
+  `NIRVANA_LLM_CONNECT_TIMEOUT` (hecha; `tests/test_llm_timeouts.py`)
+- Presupuesto de contexto por tokens con `NIRVANA_LLM_CONTEXT_TOKENS`
+  (hecha; estimación `len//4 + 4`, `tests/test_conversation.py`)
 
 ## Fase 4 — Empaquetado multisistema (.exe + .deb)
 
@@ -110,7 +116,7 @@ Estado: [########  ] 85%
 2. ~~Resolutor de rutas de modelos/voces por plataforma.~~ (hecha)
 3. ~~Cerrar Fase 1 con el valor calibrado visible en Ajustes.~~ (hecha)
 4. ~~Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.~~ (hecha)
-5. Fase 3: reintentos pre-primer-token y cancelación independiente.
+5. ~~Fase 3: reintentos pre-primer-token y cancelación independiente.~~ (hecha)
 6. Fase 4: descarga de modelos (manifiesto + descargador + UI) hecha;
    pendiente validación real de Inno Setup, `.deb` y CI en matriz (MIT,
    `THIRD_PARTY.md`, specs, iconos y build local Linux ya hechos).
