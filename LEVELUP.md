@@ -62,7 +62,7 @@ Estado: [#         ] 10%
 
 ## Fase 4 — Empaquetado multisistema (.exe + .deb)
 
-Estado: [#######   ] 70%
+Estado: [########  ] 85%
 
 - Lanzadores multiplataforma y entry point `nirvana` con package-data
   declarado (hecha)
@@ -76,18 +76,19 @@ Estado: [#######   ] 70%
 - Specs de PyInstaller por OS con hooks/exclusiones validadas y build
   local Linux con smokes (hecha)
 - Resolutor de rutas de modelos y voces por plataforma, sin depender de
-  `find_project_root()` en binario congelado (parcial: `default_state_dir`
-  con `platformdirs`; backend Windows `vosk`; falta resolver modelos/voces y
-  manifiesto/descargador T7)
-- Licencia MIT y `THIRD_PARTY.md` (hecha)
-- Descarga de modelos en primer arranque con verificación de checksum;
-  Vosk small-es incluido si el tamaño lo permite
-- STT en Windows: Vosk por defecto; NeMo/sherpa opcional descargable
-  (parcial: backend por defecto `vosk`; descarga opcional pendiente de T7)
+  `find_project_root()` en binario congelado (hecha: entorno → `data_dir` →
+  repo solo en desarrollo; `default_state_dir` con `platformdirs`; catálogo
+  empaquetado relativo a `__file__`; tests sin red)
+- Licencia MIT y `THIRD_PARTY.md` (hecha; manifiesto como fuente canónica)
+- Descarga de modelos en primer arranque con verificación de checksum:
+  manifiesto `assets.toml`, descargador stdlib, diálogo Qt y «Comprobar
+  modelos» en Ajustes (hecha; Vosk small-es y tres voces Piper requeridos,
+  NeMo/sherpa opcional, tests de descarga y UI offscreen)
+- STT en Windows: Vosk por defecto; NeMo/sherpa opcional descargable (hecha)
 - Retirada de los modelos Parakeet sin uso del repositorio (hecha; carpetas
   en `models/` ignoradas por Git y eliminadas del árbol local)
 - Instalador Windows: PyInstaller onedir + Inno Setup
-  (parcial: .iss escrito, compilación pendiente T10)
+  (parcial: .iss y specs listos; compilación y smoke pendientes en T10)
 - Paquete `.deb` para Linux con entrada de escritorio
   (parcial: debian/ + build con fallback local; instalación real pendiente
   en T10)
@@ -97,12 +98,12 @@ Estado: [#######   ] 70%
 ## Próximos pasos
 
 1. ~~Spike de viabilidad de empaquetado (solo informe, 1–2 días).~~ (hecho)
-2. Resolutor de rutas de modelos/voces por plataforma.
+2. ~~Resolutor de rutas de modelos/voces por plataforma.~~ (hecha)
 3. ~~Cerrar Fase 1 con el valor calibrado visible en Ajustes.~~ (hecha)
 4. Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.
 5. Fase 3: reintentos pre-primer-token y cancelación independiente.
-6. Fase 4: pendiente descarga de modelos (manifiesto + descargador + UI) y
-   validación real de Inno Setup, `.deb` y CI en matriz (MIT,
+6. Fase 4: descarga de modelos (manifiesto + descargador + UI) hecha;
+   pendiente validación real de Inno Setup, `.deb` y CI en matriz (MIT,
    `THIRD_PARTY.md`, specs, iconos y build local Linux ya hechos).
 
 ## Backlog

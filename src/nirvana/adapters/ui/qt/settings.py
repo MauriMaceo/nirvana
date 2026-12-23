@@ -40,6 +40,7 @@ class SettingsDialog(QDialog):
     """Editor de la configuración persistente."""
 
     preview_requested = Signal(str)
+    check_models_requested = Signal()
 
     def __init__(
         self,
@@ -111,7 +112,7 @@ class SettingsDialog(QDialog):
 
         self._load_values()
 
-    # --- construcción --------------------------------------------------
+    #//--- construcción --------------------------------------------------//
 
     def _build_identity_group(self) -> QGroupBox:
         group = QGroupBox("Asistente")
@@ -190,6 +191,15 @@ class SettingsDialog(QDialog):
         self.tts_check = QCheckBox("Responder con audio cuando la entrada sea por micrófono")
         form.addRow("", self.tts_check)
 
+        self.check_models_btn = QPushButton("Comprobar modelos")
+        self.check_models_btn.setToolTip(
+            "Buscar modelos o voces que falten y reintentar su descarga"
+        )
+        self.check_models_btn.clicked.connect(
+            self.check_models_requested.emit
+        )
+        form.addRow("Modelos descargables", self.check_models_btn)
+
         self.pause_value_label = QLabel()
         self.pause_value_label.setObjectName("PauseCalibratedValue")
         form.addRow("", self.pause_value_label)
@@ -253,7 +263,7 @@ class SettingsDialog(QDialog):
         form.addRow("Tamaño del texto", self.font_spin)
         return group
 
-    # --- datos ---------------------------------------------------------
+    #//--- datos ---------------------------------------------------------//
 
     def _load_values(self) -> None:
         profile = self._config.profile
@@ -296,7 +306,7 @@ class SettingsDialog(QDialog):
         gender = self.gender_combo.currentData()
         voices = self._catalog.filter(language=language, gender=gender)
         if not voices:
-            # Si no hay combinación exacta, mostrar todas las del idioma.
+            #//Si no hay combinación exacta, mostrar todas las del idioma.//
             voices = self._catalog.filter(language=language)
         if not voices:
             voices = list(self._catalog.voices)
@@ -337,7 +347,7 @@ class SettingsDialog(QDialog):
         if voice_id:
             self.preview_requested.emit(str(voice_id))
 
-    # --- resultado -----------------------------------------------------
+    #//--- resultado -----------------------------------------------------//
 
     def result_config(self) -> AppConfig:
         return self._result_config or copy.deepcopy(self._config)

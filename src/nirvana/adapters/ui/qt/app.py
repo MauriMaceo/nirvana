@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from ....adapters.tts.piper import PiperTTS
 from ....config import icons_dir
 from ....core.assistant import Assistant
+from .assets_dialog import AssetDownloadDialog
 from .settings import SettingsDialog
 from .theme import build_qss, colors
 from .widgets import ChatView
@@ -146,9 +147,11 @@ class ListenWorker(QObject):
 class MainWindow(QMainWindow):
     wake_detected = Signal()
 
-    def __init__(self, assistant: Assistant) -> None:
+    def __init__(self, assistant: Assistant, *, asset_manager=None) -> None:
         super().__init__()
         self.assistant = assistant
+        self._asset_manager = asset_manager
+        self._stt_assets_missing = False
         self._theme = assistant.config.ui.theme
         self._busy = False
         self._listening = False
@@ -171,6 +174,7 @@ class MainWindow(QMainWindow):
         self._pending_speak = False
 
         self._build_ui()
+        self._refresh_asset_state()
         self._apply_theme()
         self._update_header()
         self._show_welcome()
@@ -184,7 +188,7 @@ class MainWindow(QMainWindow):
         self.assistant.preload()
         self._sync_wake()
 
-    # --- construcción --------------------------------------------------
+    #//--- construcción --------------------------------------------------//
 
     def _build_ui(self) -> None:
         self.setMinimumSize(760, 560)
@@ -198,6 +202,14 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
 
         layout.addWidget(self._build_header())
+        self._assets_warning = QLabel("")
+        self._assets_warning.setObjectName("AssetsWarning")
+        self._assets_warning.setWordWrap(True)
+        self._assets_warning.setStyleSheet(
+            "background: #fff4e5; color: #7a4100; padding: 8px 18px;"
+        )
+        self._assets_warning.setVisible(False)
+        layout.addWidget(self._assets_warning)
         self._chat = ChatView(self._theme)
         layout.addWidget(self._chat, 1)
         layout.addWidget(self._build_bottom())
@@ -292,7 +304,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(row)
         return bottom
 
-    # --- tema y estado -------------------------------------------------
+    #//--- tema y estado -------------------------------------------------//
 
     def _apply_theme(self) -> None:
         font_size = self.assistant.config.ui.font_size
@@ -366,8 +378,9 @@ class MainWindow(QMainWindow):
         listening = self._listening and not self._closing
         self._input.setEnabled(not listening and not self._closing)
         self._send_btn.setEnabled(not listening and not self._closing)
+        stt_available = self.assistant.has_stt and not self._stt_assets_missing
         self._mic_btn.setEnabled(
-            self.assistant.has_stt and not listening and not self._closing
+            stt_available and not listening and not self._closing
         )
 
     def _set_recording(self, recording: bool) -> None:
@@ -376,7 +389,7 @@ class MainWindow(QMainWindow):
         style.unpolish(self._mic_btn)
         style.polish(self._mic_btn)
 
-    # --- bandeja y conversación automática -----------------------------
+    #//--- bandeja y conversación automática -----------------------------//
 
     def _tray_icon(self) -> QIcon:
         #//Icono de bandeja: variante small de Nirvana segun el tema//
@@ -454,7 +467,7 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def _listen_now(self) -> None:
-        if not self.assistant.has_stt:
+        if not self.assistant.has_stt or self._stt_assets_missing:
             self._set_status("Reconocimiento de voz no disponible.")
             return
         self._toggle_mic()
@@ -505,6 +518,7 @@ class MainWindow(QMainWindow):
         should_listen = (
             config.wake.enabled
             and self.assistant.supports_wake_word
+            and not self._stt_assets_missing
             and not self._settings_open
             and not self._busy
             and not self._listening
@@ -561,8 +575,8 @@ class MainWindow(QMainWindow):
     def _on_wake_detected(self) -> None:
         if self._closing:
             return
-        # El hilo de activación terminó su trabajo: se espera su cierre
-        # antes de abrir el micrófono para no chocar con el dispositivo.
+        #//El hilo de activación terminó su trabajo: se espera su cierre//
+        #//antes de abrir el micrófono para no chocar con el dispositivo.//
         self._wake_running = False
         self._wake_word_key = ()
         try:
@@ -571,8 +585,8 @@ class MainWindow(QMainWindow):
             pass
         if self._busy or self._listening:
             return
-        # En segundo plano no se abre la ventana: se escucha y se responde
-        # por voz sin interrumpir lo que el usuario esté haciendo.
+        #//En segundo plano no se abre la ventana: se escucha y se responde//
+        #//por voz sin interrumpir lo que el usuario esté haciendo.//
         if self._tray is not None and not self.isVisible():
             self._tray.setToolTip("Nirvana — te escucho…")
             self._set_status("🎤 Te escucho…")
@@ -582,7 +596,7 @@ class MainWindow(QMainWindow):
         if not self._closing:
             self._set_status("")
 
-    # --- envío ---------------------------------------------------------
+    #//--- envío ---------------------------------------------------------//
 
     def _send(self) -> None:
         if self._listening:
@@ -592,8 +606,8 @@ class MainWindow(QMainWindow):
             return
         self._input.clear()
         if self._busy:
-            # Interrupción por texto: se cancela el turno actual y este
-            # mensaje arranca en cuanto el anterior termine de cerrarse.
+            #//Interrupción por texto: se cancela el turno actual y este//
+            #//mensaje arranca en cuanto el anterior termine de cerrarse.//
             self._pending_text = text
             self._pending_speak = False
             self._request_cancel()
@@ -716,13 +730,18 @@ class MainWindow(QMainWindow):
         if not self._closing:
             self._input.setFocus()
 
-    # --- micrófono -----------------------------------------------------
+    #//--- micrófono -----------------------------------------------------//
 
     def _toggle_mic(self) -> None:
-        if self._listening or self._closing or not self.assistant.has_stt:
+        if (
+            self._listening
+            or self._closing
+            or not self.assistant.has_stt
+            or self._stt_assets_missing
+        ):
             return
         if self._busy:
-            # Barge-in: corta la respuesta y el audio en curso.
+            #//Barge-in: corta la respuesta y el audio en curso.//
             self._request_cancel()
         self._stop_wake_now()
         self._listening = True
@@ -767,7 +786,7 @@ class MainWindow(QMainWindow):
             )
             return
         if self._busy:
-            # El turno anterior aún se está cerrando tras el barge-in.
+            #//El turno anterior aún se está cerrando tras el barge-in.//
             self._pending_text = text
             self._pending_speak = True
             return
@@ -786,7 +805,7 @@ class MainWindow(QMainWindow):
             "assistant", "Sistema", f"[Reconocimiento de voz] {message}"
         )
 
-    # --- acciones ------------------------------------------------------
+    #//--- acciones ------------------------------------------------------//
 
     def _new_conversation(self) -> None:
         if self._busy or self._listening:
@@ -805,8 +824,8 @@ class MainWindow(QMainWindow):
         if self._busy or self._listening:
             self._set_status("Espera a que termine el turno actual…")
             return
-        # La escucha automática se pausa mientras el diálogo está abierto:
-        # la vista previa de voz podría activarla y abrir el micrófono.
+        #//La escucha automática se pausa mientras el diálogo está abierto://
+        #//la vista previa de voz podría activarla y abrir el micrófono.//
         self._settings_open = True
         self._stop_wake_now()
         try:
@@ -819,6 +838,9 @@ class MainWindow(QMainWindow):
                 ),
             )
             dialog.preview_requested.connect(self._preview_voice)
+            dialog.check_models_requested.connect(
+                lambda: self._check_models(parent=dialog)
+            )
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             try:
@@ -843,10 +865,110 @@ class MainWindow(QMainWindow):
                 self._wake_action.blockSignals(False)
             self._set_status("Ajustes guardados.")
             QTimer.singleShot(2200, lambda: self._set_status(""))
+            self._refresh_asset_state()
             self.assistant.preload()
         finally:
             self._settings_open = False
             self._sync_wake(force=True)
+
+    def _refresh_asset_state(self) -> None:
+        messages: list[str] = []
+        stt_missing = False
+        voice_missing = False
+        if self._asset_manager is not None:
+            try:
+                missing = tuple(self._asset_manager.missing_required())
+            except Exception:
+                missing = ()
+            stt_missing = any(
+                getattr(asset, "kind", "") == "stt" for asset in missing
+            )
+            voice_missing = any(
+                getattr(asset, "kind", "") == "tts-voice" for asset in missing
+            )
+            if stt_missing:
+                messages.append(
+                    "Faltan modelos de reconocimiento de voz: el micrófono "
+                    "está deshabilitado hasta descargarlos."
+                )
+            if voice_missing:
+                messages.append(
+                    "Faltan voces de Piper: se usará la voz del sistema hasta "
+                    "descargarlas."
+                )
+        self._stt_assets_missing = stt_missing
+        warning = getattr(self, "_assets_warning", None)
+        if warning is not None:
+            warning.setText(" ".join(messages))
+            warning.setVisible(bool(messages))
+        mic = getattr(self, "_mic_btn", None)
+        if mic is not None:
+            if not self.assistant.has_stt:
+                tip = "Reconocimiento de voz no disponible"
+            elif stt_missing:
+                tip = "Reconocimiento de voz no disponible: faltan modelos"
+            else:
+                tip = "Hablar por micrófono"
+            mic.setToolTip(tip)
+        if stt_missing and getattr(self, "_wake_running", False):
+            try:
+                self.assistant.stop_wake_listener()
+            except Exception:
+                pass
+            self._wake_running = False
+            self._wake_word_key = ()
+        if mic is not None:
+            self._refresh_controls()
+
+    def maybe_prompt_missing_assets(self) -> None:
+        #//Primer arranque: solo interrumpe si falta algún asset requerido//
+        if self._asset_manager is None:
+            return
+        try:
+            missing = tuple(self._asset_manager.missing_required())
+        except Exception:
+            return
+        if missing:
+            self._check_models()
+
+    def _check_models(self, *, parent=None) -> None:
+        if self._asset_manager is None:
+            self._set_status("La descarga de modelos no está configurada.")
+            return
+        try:
+            missing_required = tuple(self._asset_manager.missing_required())
+            missing_optional = tuple(self._asset_manager.missing_optional())
+        except Exception as exc:
+            self._set_status(f"No se pudo consultar el manifiesto: {exc}")
+            return
+        if not missing_required and not missing_optional:
+            self._set_status("Todos los modelos necesarios están disponibles.")
+            return
+        dialog = AssetDownloadDialog(
+            missing_required,
+            self._asset_manager.data_dir,
+            self._asset_manager.install,
+            parent if parent is not None else self,
+            optional_assets=missing_optional,
+        )
+        dialog.exec()
+        self._refresh_asset_state()
+        self._sync_wake(force=True)
+        try:
+            self.assistant.preload()
+        except Exception:
+            pass
+        try:
+            remaining = self._asset_manager.missing_required()
+        except Exception:
+            remaining = ()
+        if remaining:
+            self._set_status(
+                "Aún faltan modelos. Puedes reintentar desde Ajustes → "
+                "Comprobar modelos."
+            )
+        else:
+            self._set_status("Modelos disponibles.")
 
     def _preview_voice(self, voice_id: str) -> None:
         voice = self.assistant.catalog.get(voice_id)
@@ -880,9 +1002,9 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event) -> None:
-        # Cerrar la ventana no cierra la app: se oculta en la bandeja y
-        # sigue funcionando en segundo plano (escucha y responde sin
-        # ventana). Solo «Salir» del menú de la bandeja termina el proceso.
+        #//Cerrar la ventana no cierra la app: se oculta en la bandeja y//
+        #//sigue funcionando en segundo plano (escucha y responde sin//
+        #//ventana). Solo «Salir» del menú de la bandeja termina el proceso.//
         if (
             not self._really_quit
             and self._tray is not None
@@ -929,15 +1051,20 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         super().closeEvent(event)
-        # Con ``quitOnLastWindowClosed`` desactivado, «Salir» debe cerrar
-        # el bucle de eventos de forma explícita.
+        #//Con ``quitOnLastWindowClosed`` desactivado, «Salir» debe cerrar//
+        #//el bucle de eventos de forma explícita.//
         if self._really_quit:
             app = QApplication.instance()
             if app is not None:
                 app.quit()
 
 
-def run(assistant: Assistant, *, background: bool = False) -> int:
+def run(
+    assistant: Assistant,
+    *,
+    background: bool = False,
+    asset_manager=None,
+) -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Nirvana")
     app.setOrganizationName("Nirvana")
@@ -950,13 +1077,15 @@ def run(assistant: Assistant, *, background: bool = False) -> int:
     if window_icon.exists():
         app.setWindowIcon(QIcon(str(window_icon)))
 
-    window = MainWindow(assistant)
-    # Si hay bandeja, cerrar la ventana la oculta y la app sigue viva en
-    # segundo plano. Sin bandeja no habría forma de recuperarla, así que
-    # se mantiene el cierre normal (la app termina).
+    window = MainWindow(assistant, asset_manager=asset_manager)
+    #//Si hay bandeja, cerrar la ventana la oculta y la app sigue viva en//
+    #//segundo plano. Sin bandeja no habría forma de recuperarla, así que//
+    #//se mantiene el cierre normal (la app termina).//
     app.setQuitOnLastWindowClosed(not window.tray_available)
-    # ``--background`` arranca solo en la bandeja. Si no hay bandeja en el
-    # escritorio, se muestra la ventana para que la app sea utilizable.
+    #//``--background`` arranca solo en la bandeja. Si no hay bandeja en el//
+    #//escritorio, se muestra la ventana para que la app sea utilizable.//
     if not background or not window.tray_available:
         window.show()
+    if asset_manager is not None:
+        QTimer.singleShot(0, window.maybe_prompt_missing_assets)
     return app.exec()

@@ -26,10 +26,13 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
   (`sherpa-onnx`) para frases largas. Captura multiplataforma con
   `sounddevice` y respaldo `arecord` en Linux.
 - **Conversación automática** por palabra de activación.
+- **Descarga de modelos y voces** en el primer arranque: manifiesto
+  versionado con `sha256`, descarga en segundo plano y verificación antes de
+  instalar; botón «Comprobar modelos» en Ajustes para reintentar.
 - **Icono de bandeja** para mostrar/ocultar, escuchar, activar el modo
   automático y salir.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
-- **106 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
+- **183 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
 Para las decisiones de diseño, el avance por fases y las reglas del
 proyecto, consulta:
@@ -107,6 +110,21 @@ propia ruta, así que funcionan aunque el clon no se llame `nirvana`:
 - `scripts/nirvana`: lanzador de terminal para Linux.
 - `scripts/nirvana.desktop`: entrada del menú de Linux.
 - `scripts/nirvana.bat`: lanzador para Windows.
+
+### Datos descargados y primer arranque
+
+En el primer arranque, si faltan los modelos o voces requeridos, Nirvana
+muestra un diálogo con la lista, tamaño y licencia de cada asset. «Descargar
+ahora» los descarga en segundo plano en
+`~/.local/share/nirvana/` (Linux) o `%LOCALAPPDATA%\nirvana\` (Windows),
+verifica tamaño y `sha256` y los instala de forma atómica. NeMo/sherpa es
+opcional y se elige con una casilla desmarcada. El manifiesto canónico es
+`src/nirvana/data/assets.toml`.
+
+Si se elige «Más tarde», la app arranca igual: el micrófono queda
+deshabilitado con un aviso visible y el TTS usa la voz del sistema hasta
+completar la descarga. Se puede reintentar desde **Ajustes ⚙ → Comprobar
+modelos**.
 
 ---
 
@@ -232,7 +250,8 @@ Voces incluidas:
 | `es_MX-claude-high` | Español (México) | Femenina | high |
 | `es_ES-davefx-medium` | Español (España) | Masculina | medium |
 
-Descarga de las tres voces:
+La app descarga estas voces automáticamente desde el manifiesto. Como
+alternativa solo para desarrollo local, se pueden descargar a mano:
 
 ```bash
 mkdir -p ~/nirvana/voices
@@ -263,6 +282,10 @@ NIRVANA_VOICES_DIR=/ruta/a/mis/voces nirvana
 ---
 
 ## 7. Modelos de reconocimiento de voz
+
+Vosk y NeMo se descargan con el flujo automático del primer arranque
+(«Comprobar modelos» en Ajustes permite reintentar). Como alternativa solo
+para desarrollo local, se pueden descargar a mano.
 
 ### Vosk `small-es` (turnos cortos)
 
@@ -306,12 +329,13 @@ src/nirvana/
 │   ├── conversation.py      # historial y streaming
 │   └── assistant.py         # fachada de aplicación
 ├── adapters/
+│   ├── assets/              # manifiesto, descarga y descompresión de modelos
 │   ├── llm/groq.py          # GroqChatModel
 │   ├── tts/piper.py         # PiperTTS + SpeechSink
 │   ├── stt/local.py         # Vosk + NeMo ES + captura
 │   ├── config/toml_store.py # persistencia TOML
 │   └── ui/qt/               # ventana, ajustes, widgets, markdown, tema
-└── data/catalog.toml        # catálogo de voces versionado
+└── data/                    # catálogo de voces y manifiesto de assets
 ```
 
 ### Puertos principales

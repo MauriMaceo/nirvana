@@ -2,8 +2,8 @@
 
 Relación de licencias de las dependencias y modelos que Nirvana distribuye
 o descarga. La fuente canónica de metadatos de los assets descargables es
-`src/nirvana/data/assets.toml` (pendiente de T7); esta tabla es la vista
-legible para redistribución.
+`src/nirvana/data/assets.toml`; esta tabla es la vista legible para
+redistribución.
 
 ## Dependencias empaquetadas en el binario
 
@@ -36,5 +36,5 @@ Notas:
 - Qt se enlaza dinámicamente desde los wheels oficiales de PySide6; la
   distribución de la aplicación respeta los términos LGPL (sustituibilidad
   del binario completo en `/opt/nirvana` y en el instalador Windows).
-- Los assets descargables se verifican por checksum antes de instalarse
-  (política de T7) y su licencia viajará también en el manifiesto TOML.
+- Los assets descargables se verifican por tamaño y `sha256` antes de
+  instalarse, y su licencia vive también en el manifiesto TOML.

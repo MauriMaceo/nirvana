@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .adapters.assets.downloader import AssetManager
 from .adapters.config.toml_store import TomlProfileStore
 from .adapters.llm.groq import GroqChatModel
 from .adapters.stt.local import LocalSTT
@@ -41,7 +42,7 @@ def build_assistant(
 ) -> Assistant:
     """Crea la sesión completa lista para usar."""
     try:
-        # Fase 1 usará este directorio para stt_pause.json (D9 en CONTEXT.md).
+        #//Fase 1 usará este directorio para stt_pause.json (D9 en CONTEXT.md)//
         default_state_dir()
     except Exception as exc:
         print(
@@ -108,9 +109,23 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
+        asset_manager = AssetManager.from_manifest()
+    except Exception as exc:
+        print(
+            f"[Nirvana] No se pudo cargar el manifiesto de modelos: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        asset_manager = None
+
+    try:
         from .adapters.ui.qt.app import run
 
-        return run(assistant, background=args.background)
+        return run(
+            assistant,
+            background=args.background,
+            asset_manager=asset_manager,
+        )
     except Exception as exc:
         print(
             f"[Nirvana] Error en la interfaz: "

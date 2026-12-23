@@ -141,10 +141,19 @@ la instalación y el soporte.
 Ambas rutas salen de helpers en `config.py`; ningún módulo compone paths a mano.
 `default_state_dir()` delega en `platformdirs.user_state_dir(APP_ID)`: respeta
 `XDG_STATE_HOME` en Linux y resuelve `%LOCALAPPDATA%\nirvana\` en Windows.
+Los modelos y voces se resuelven con `resolve_vosk_model()`,
+`resolve_nemo_model()`, `resolve_voice_file()`, `default_voices_dir()` y
+`default_catalog_path()` en este orden: variable de entorno → `data_dir`
+canónico → repo local en desarrollo (`models/`, `voices/`) → catálogo
+empaquetado relativo a `__file__`. El fallback de repo nunca se usa con
+`is_frozen_build()`; `load_environment()` también se cortocircuita en
+congelado y `find_project_root()` queda solo para `.env` en desarrollo.
+`stt_model_paths()` conserva su firma sobre los resolvedores.
 
-**Por qué:** XDG. `default_data_dir()` existía pero era código muerto y apuntaba
-a `user_data_dir`; ahora se documenta como base de datos inmutables y convive
-con `default_state_dir()`.
+**Por qué:** XDG. `default_data_dir()` es la base de datos inmutables y el
+destino canónico del descargador de assets; los binarios congelados no tienen
+raíz de repo y no deben depender de `Path.cwd()`. Distinguir `data_dir` de
+`state_dir` mantiene los modelos descargados fuera del estado mutable.
 
 ### D10. "Perfil" = `AppConfig.assistant`
 
@@ -181,13 +190,13 @@ El mismo código base produce un instalador Windows y un paquete Linux:
 - Linux: paquete `.deb` con entrada de escritorio.
 - Instalador **autónomo**: binario congelado, sin Python en la máquina destino.
 - Modelos y voces se **descargan en el primer arranque** con verificación de
-  checksum; Vosk small-es puede ir incluido si el tamaño del instalador lo
-  permite.
+  checksum; Vosk small-es no viaja en el instalador (decisión del spike) y
+  NeMo/sherpa es opcional descargable.
 
-**Por qué:** los modelos (NeMo, voces Piper) pesan cientos de MB y convertirían
-el instalador en algo enorme; la descarga diferida mantiene el binario ligero
-y verificable. El empaquetado es el cierre del ciclo (Fase 4), no el primer
-paso, pero su viabilidad se comprueba ya con un spike de informe.
+**Por qué:** los modelos (NeMo, voces Piper y Vosk) pesan cientos de MB y
+convertirían el instalador en algo enorme; la descarga diferida mantiene el
+binario ligero y verificable. El empaquetado es el cierre del ciclo (Fase 4),
+no el primer paso, pero su viabilidad se comprueba ya con un spike de informe.
 
 ### D14. STT por plataforma
 
@@ -208,6 +217,29 @@ las licencias de dependencias y modelos incluidos o descargados.
 **Por qué:** Debian exige copyright declarado; sin licencia no hay `.deb`
 ni distribución pública. MIT es compatible con las dependencias actuales y
 sencillo de auditar.
+
+### D18. Assets descargables: manifiesto versionado y descargador de adaptador
+
+`src/nirvana/data/assets.toml` es la fuente canónica de metadatos de los
+assets descargables (id, kind, engine, url, archive, sha256, size_bytes,
+dest, license, required_on, optional). El manifiesto es package-data y los
+specs copian `src/nirvana/data/`; no se duplica en `packaging/`. Los `sha256`
+y tamaños son de los archivos reales publicados.
+
+`adapters/assets/downloader.py` usa solo la biblioteca estándar: selecciona
+faltantes según plataforma y `data_dir`, descarga en streaming a `*.part`,
+verifica tamaño y `sha256`, descomprime zip/tar.bz2 con `zipfile`/`tarfile`,
+hace renombrado atómico y reintenta una vez ante error de red. Los destinos
+quedan bajo `default_data_dir()` con permisos `0700/0600`; los assets ya
+presentes con suma válida se omiten. El diálogo de primer arranque y
+«Comprobar modelos» en Ajustes consumen el descargador; si se pospone, STT
+se deshabilita con aviso y TTS cae a la voz del sistema. No hay topes de red
+en el núcleo ni puerto nuevo hasta que exista un segundo consumidor.
+
+**Por qué:** los instaladores no pueden llevar los modelos por tamaño; el
+manifiesto permite auditar licencias y actualizar un asset sin tocar código.
+Mantener la red y descompresión en `adapters/assets/` conserva el núcleo puro
+y los tests sin red.
 
 ---
 
@@ -367,20 +399,18 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Autocalibración integrada y visible**: el STT carga muestras, usa
   `doubt_seconds()` en el endpointing y persiste por lote y al cerrar; Ajustes
   muestra el valor calibrado en modo solo lectura.
-- **Modelos resueltos desde la raíz del repo**: `stt_model_paths()` depende
-  de `find_project_root()`; en un binario congelado no hay raíz y hay que
-  resolver por plataforma (prerrequisito de D13).
+- **Rutas de modelos y voces**: ya resueltas por plataforma en `config.py`
+  (entorno → `data_dir` → repo solo en desarrollo; ver D9). Queda pendiente
+  verificar los binarios congelados en runners reales (T10).
 - **TTS**: el hueco de 80 ms es global; no se adapta a puntuación ni a
   prosodia.
 - **STT**: palabras de una sílaba y ruido de fondo siguen siendo difíciles.
 - **Wake word**: consume CPU continua y puede tener falsos positivos.
 - **Persistencia**: las conversaciones se pierden al cerrar.
 - **Empaquetado**: existen `debian/`, `packaging/linux/`, `packaging/win/`,
-  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. Siguen
-  pendientes T3 (resolutor de rutas de modelos/voces; `default_state_dir` con
-  `platformdirs` y backend Windows `vosk` ya hechos), T7/T8 (manifiesto +
-  descargador y UI), validación real en runners (T10) y cierre documental
-  (T11).
+  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. T3, T7 y T8
+  están hechos; siguen pendientes validación real en runners (T10) y cierre
+  documental (T11).
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
 - **CI parcial**: `test.yml` ejecuta pytest; `build.yml` (T10) añade la matriz
   Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
@@ -388,8 +418,8 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
   lint siguen fuera de CI.
 - **Hack groq+base_url** sin fecha de retirada (ver §5).
 - **Cancelación depende de recibir token**: con red bloqueada dura hasta timeout=60 s.
-- **`default_data_dir()`**: documentado, pero todavía no se invoca directamente;
-  las rutas de datos se resuelven en `default_voices_dir()` y `default_catalog_path()`.
+- **`default_data_dir()`**: base de `models/`, `voices/` y del descargador
+  de assets; las rutas de datos se resuelven con los helpers de `config.py`.
 - **Licencia**: MIT aplicada (`LICENSE`), `THIRD_PARTY.md` y
   `debian/copyright` presentes (D15).
 
