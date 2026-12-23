@@ -128,6 +128,9 @@ def stream_with_retries(
     *,
     retry_after: Callable[[BaseException], float | None] = retry_after_seconds,
     is_token: Callable[[Any], bool] = has_content,
+    cancelled: Callable[[], bool] | None = None,
+    on_open: Callable[[Any], None] | None = None,
+    on_close: Callable[[Any], None] | None = None,
 ) -> Iterator[Any]:
     """Abre un stream y reintenta 429/5xx solo antes del primer token."""
     attempt = 0
@@ -135,13 +138,25 @@ def stream_with_retries(
         stream = None
         emitted = False
         try:
+            if cancelled is not None and cancelled():
+                return
             stream = open_stream()
+            if on_open is not None:
+                on_open(stream)
+            if cancelled is not None and cancelled():
+                return
             for chunk in stream:
+                if cancelled is not None and cancelled():
+                    return
                 if is_token(chunk):
                     emitted = True
                 yield chunk
             return
         except Exception as exc:
+            if cancelled is not None and cancelled():
+                return
+            if on_close is not None and stream is not None:
+                on_close(stream)
             close_quietly(stream)
             if emitted:
                 raise
@@ -154,6 +169,8 @@ def stream_with_retries(
             attempt += 1
             time.sleep(delay)
         finally:
+            if on_close is not None and stream is not None:
+                on_close(stream)
             close_quietly(stream)
 
 

@@ -15,6 +15,7 @@ from ...config import resolve_api_key, resolve_base_url
 from ...core.models import GenerationOptions, LLMSettings, Message
 from ...core.prompt import CONTINUATION_PROMPT
 from .retry import (
+    close_quietly,
     has_content,
     retry_after_seconds,
     retry_delays_for,
@@ -46,11 +47,26 @@ class OpenAICompatChatModel:
         self._client = None
         self._client_lock = threading.Lock()
         self._cancel_event = threading.Event()
+        self._stream_lock = threading.Lock()
+        self._active_stream = None
 
     def request_cancel(self) -> None:
-        #//Hook de Fase 3: detiene el bucle en el siguiente punto de control//
-        #//No sustituye a la cancelación de red independiente del token//
+        """Marca cancelación y cierra el stream activo para desbloquear read."""
         self._cancel_event.set()
+        with self._stream_lock:
+            stream = self._active_stream
+        close_quietly(stream)
+
+    def _register_stream(self, stream) -> None:
+        with self._stream_lock:
+            self._active_stream = stream
+        if self._cancel_event.is_set():
+            close_quietly(stream)
+
+    def _unregister_stream(self, stream) -> None:
+        with self._stream_lock:
+            if self._active_stream is stream:
+                self._active_stream = None
 
     def _get_client(self):
         if self._client is not None:
@@ -101,6 +117,9 @@ class OpenAICompatChatModel:
                 lambda: self._create_stream(client, msgs, max_tokens),
                 retry_after=retry_after_seconds,
                 is_token=has_content,
+                cancelled=self._cancel_event.is_set,
+                on_open=self._register_stream,
+                on_close=self._unregister_stream,
             ):
                 if self._cancel_event.is_set():
                     return
