@@ -31,7 +31,6 @@ class GroqChatModel:
         model: str = "qwen/qwen3.8-27b",
         *,
         api_key: str = "",
-        base_url: str = "",
         max_tokens: int = 600,
         max_continuations: int = 3,
         thinking: bool = False,
@@ -39,7 +38,6 @@ class GroqChatModel:
     ) -> None:
         self.model = model
         self.api_key = api_key
-        self.base_url = base_url
         self.max_tokens = max_tokens
         self.max_continuations = max_continuations
         self.thinking = thinking
@@ -64,8 +62,6 @@ class GroqChatModel:
             from groq import Groq
 
             kwargs = {"api_key": key, "timeout": self.timeout, "max_retries": 0}
-            if self.base_url:
-                kwargs["base_url"] = self.base_url
             self._client = Groq(**kwargs)
             return self._client
 
@@ -139,8 +135,8 @@ class GroqChatModel:
         try:
             return client.chat.completions.create(**kwargs)
         except Exception as exc:
-            # Algunos modelos no aceptan reasoning_effort. Reintentar sin
-            # él mantiene el adaptador útil para más modelos.
+            #//Algunos modelos no aceptan reasoning_effort. Reintentar sin//
+            #//él mantiene el adaptador útil para más modelos//
             if "reasoning_effort" in str(exc).lower():
                 kwargs.pop("reasoning_effort", None)
                 return client.chat.completions.create(**kwargs)

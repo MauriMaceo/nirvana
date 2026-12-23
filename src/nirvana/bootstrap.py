@@ -22,7 +22,6 @@ def _make_groq_model(settings: LLMSettings) -> GroqChatModel:
     return GroqChatModel(
         model=settings.model,
         api_key=settings.api_key,
-        base_url=settings.base_url,
         max_tokens=settings.max_tokens,
         max_continuations=settings.max_continuations,
         thinking=settings.thinking,

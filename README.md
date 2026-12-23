@@ -15,8 +15,10 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
 
 - **Interfaz Qt 6 (PySide6)** para Linux y Windows: chat con streaming token
   a token, micrófono, ajustes, temas claro/oscuro y vista previa de voz.
-- **Groq** como primer proveedor conversacional, con streaming y
-  auto-continuación cuando la respuesta se corta por límite de tokens.
+- **Proveedores LLM**: **Groq** nativo y **OpenAI-compatible** con `base_url`
+  configurable (OpenAI, OpenRouter, DeepSeek, Mistral, Together, Ollama, vLLM,
+  LM Studio), ambos con streaming y auto-continuación cuando la respuesta se
+  corta por límite de tokens.
 - **Profundidad adaptativa** en el núcleo: respuestas rápidas, normales o
   detalladas, con topes de tokens por turno. No depende del proveedor.
 - **TTS local con Piper**: modelo persistente, síntesis por frases,
@@ -32,7 +34,7 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
 - **Icono de bandeja** para mostrar/ocultar, escuchar, activar el modo
   automático y salir.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
-- **183 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
+- **203 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
 Para las decisiones de diseño, el avance por fases y las reglas del
 proyecto, consulta:
@@ -48,7 +50,8 @@ proyecto, consulta:
 - Python **3.11 o superior** (probado con 3.13).
 - Linux o Windows.
 - Micrófono y altavoces para las funciones de voz.
-- Una clave de Groq (u otro proveedor cuando se añada su adaptador).
+- Una clave de Groq o de un proveedor OpenAI-compatible (para servidores
+  locales como Ollama o vLLM puede no hacer falta).
 
 Dependencias de sistema en Linux (PortAudio para `sounddevice`):
 
@@ -175,10 +178,10 @@ gender = "female"
 voice = "es_MX-claude-high"
 
 [llm]
-provider = "groq"
+provider = "groq"           # "groq" u "openai" (OpenAI-compatible)
 model = "qwen/qwen3.8-27b"
-api_key = ""                # si está vacío se usa NIRVANA_GROQ_API_KEY
-base_url = ""
+api_key = ""                # si está vacío se usa la clave del entorno del proveedor
+base_url = ""               # solo OpenAI-compatible: p. ej. http://localhost:11434/v1
 max_tokens = 600
 max_continuations = 3
 thinking = false
@@ -200,14 +203,27 @@ max_history = 20
 max_context = 10
 ```
 
+### Proveedores
+
+- **Groq** (`provider = "groq"`): adaptador nativo con el SDK `groq`. Ejemplo
+  de modelo: `llama-3.1-8b-instant`.
+- **OpenAI-compatible** (`provider = "openai"`): adaptador con el SDK `openai`
+  y `base_url` configurable. Cubre OpenAI
+  (`base_url = "https://api.openai.com/v1"`, modelo `gpt-4o-mini`),
+  OpenRouter, DeepSeek, Mistral, Together y servidores locales como Ollama
+  (`base_url = "http://localhost:11434/v1"`, modelo `llama3.1`) o vLLM.
+  `base_url` también puede venir de `NIRVANA_OPENAI_BASE_URL` u
+  `OPENAI_BASE_URL`; si el servidor local no pide clave, la app pasa un
+  marcador interno al SDK.
+
 ### Clave API
 
 Se puede introducir en **Ajustes ⚙ → Modelo conversacional → Clave API**.
-Si se deja vacía, se resuelve en este orden:
+Si se deja vacía, se resuelve con la variable del proveedor (o el `.env` de
+la raíz del proyecto, ignorado por Git):
 
-1. `NIRVANA_GROQ_API_KEY`
-2. `GROQ_API_KEY`
-3. Archivo `.env` de la raíz del proyecto (ignorado por Git)
+- Groq: `NIRVANA_GROQ_API_KEY` y después `GROQ_API_KEY`.
+- OpenAI-compatible: `NIRVANA_OPENAI_API_KEY` y después `OPENAI_API_KEY`.
 
 El archivo de configuración se escribe de forma atómica con modo `0600`.
 Para producción, mantén la clave en el entorno o en un gestor de secretos.
@@ -219,6 +235,8 @@ Todas usan el prefijo `NIRVANA_`.
 | Variable | Uso |
 | :--- | :--- |
 | `NIRVANA_GROQ_API_KEY` / `GROQ_API_KEY` | Clave de Groq |
+| `NIRVANA_OPENAI_API_KEY` / `OPENAI_API_KEY` | Clave de OpenAI-compatible |
+| `NIRVANA_OPENAI_BASE_URL` / `OPENAI_BASE_URL` | URL base de OpenAI-compatible |
 | `NIRVANA_MAX_TOKENS` | Tokens por llamada |
 | `NIRVANA_MAX_CONT` | Continuaciones máximas |
 | `NIRVANA_STT_BACKEND` | `hibrido` (por defecto fuera de Windows), `vosk` (por defecto en Windows), `es` |
@@ -331,6 +349,7 @@ src/nirvana/
 ├── adapters/
 │   ├── assets/              # manifiesto, descarga y descompresión de modelos
 │   ├── llm/groq.py          # GroqChatModel
+│   ├── llm/openai_compat.py # OpenAICompatChatModel
 │   ├── tts/piper.py         # PiperTTS + SpeechSink
 │   ├── stt/local.py         # Vosk + NeMo ES + captura
 │   ├── config/toml_store.py # persistencia TOML
@@ -342,12 +361,13 @@ src/nirvana/
 
 | Puerto | Responsabilidad | Adaptadores |
 | :--- | :--- | :--- |
-| `ChatModel` | Respuesta conversacional con streaming | Groq |
+| `ChatModel` | Respuesta conversacional con streaming | Groq, OpenAI-compatible |
 | `TextToSpeech` | Sintetizar y reproducir voz | Piper, sistema |
 | `SpeechToText` | Capturar y transcribir | Vosk + NeMo ES |
 | `ProfileStore` | Persistir configuración | TOML local |
 
-El núcleo no importa PySide6, Groq, Piper ni Vosk. Cada adaptador traduce
+El núcleo no importa PySide6, Piper, Vosk ni SDKs de proveedores
+(Groq/OpenAI). Cada adaptador traduce
 entre su tecnología y los tipos del dominio.
 
 ### Flujo de un turno
@@ -380,8 +400,8 @@ entre su tecnología y los tipos del dominio.
 - **Icono de bandeja**: mostrar/ocultar, escuchar ahora, activar la
   conversación automática y salir. Cerrar la ventana la oculta en la bandeja.
 - **Ajustes ⚙**: nombre del asistente, idioma/género/voz, proveedor, modelo,
-  clave API, respuesta por audio, conversación automática, tema y tamaño de
-  texto.
+  URL base (solo OpenAI-compatible), clave API, respuesta por audio,
+  conversación automática, tema y tamaño de texto.
 
 La configuración se aplica al guardar. Los cambios de modelo o de voz
 reconstruyen solo el adaptador afectado; la conversación actual se conserva.
@@ -441,7 +461,10 @@ Cubren:
 - Historial, ventana de contexto y errores del stream.
 - Persistencia TOML y permisos.
 - Catálogo de voces por idioma/género.
-- Reconstrucción de adaptadores al cambiar configuración.
+- Reconstrucción de adaptadores al cambiar configuración, incluido el
+  cambio de proveedor en caliente.
+- Adaptador OpenAI-compatible y registro de proveedores con clientes falsos,
+  sin red.
 - Detección de la palabra de activación, segmentos Vosk y recorte de audio.
 - TTS: recorte de silencios y hueco entre frases.
 - Humo de la UI Qt en modo offscreen.
@@ -450,8 +473,8 @@ Cubren:
 
 ## 12. Limitaciones conocidas
 
-- **Proveedores**: solo Groq está cableado. OpenAI-compatible, Anthropic y
-  Gemini están en el roadmap.
+- **Proveedores**: Groq y OpenAI-compatible están cableados. Anthropic,
+  Gemini, la Responses API de OpenAI y Azure quedan fuera.
 - **Groq free tier**: 1000 OTPM. Con `max_tokens=600`, ~1.6 peticiones por
   minuto. Si se excede, la UI muestra el error devuelto por la API.
 - **Sin reintentos**: los errores 429/5xx se muestran tal cual; no hay

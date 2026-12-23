@@ -1,6 +1,6 @@
 # LEVELUP — Nirvana
 
-Última actualización: 2026-12-21
+Última actualización: 2026-12-23
 Commit de referencia: fe11883
 
 > Progreso del proyecto por fases. Las decisiones y su porqué viven en
@@ -38,15 +38,24 @@ Estado: [##########] 100%
 
 ## Fase 2 — Proveedores a la carta (adaptador OpenAI-compatible)
 
-Estado: [#         ] 10%
+Estado: [##########] 100%
 
 - Mapa de claves `openai` ya presente en `resolve_api_key` (hecha)
-- `adapters/llm/openai_compat.py` con `stream` y `complete`
-- Registro `provider → fábrica` en `bootstrap.py`
-- UI de Ajustes: proveedor, modelo y `base_url`
-- Resolución de claves por proveedor (NIRVANA_OPENAI_API_KEY, etc.)
-- Tests con cliente HTTP falso, sin red
-- Retirada del hack `groq + base_url`
+- `adapters/llm/openai_compat.py` con `stream` y `complete` (hecha; SDK
+  `openai>=1.50,<2`, streaming real, auto-continuación, reintento sin
+  `reasoning_effort` y hook `request_cancel`)
+- Registro `provider → fábrica` en `bootstrap.py` (hecha; `PROVIDER_FACTORIES`,
+  `PROVIDERS = ("groq", "openai")` y `build_llm(provider, config)`)
+- UI de Ajustes: proveedor, modelo y `base_url` (hecha; selector
+  Groq/OpenAI-compatible, `base_url` visible solo para OpenAI-compatible,
+  avisos no bloqueantes de `base_url` o clave)
+- Resolución de claves por proveedor (hecha; `NIRVANA_OPENAI_API_KEY`,
+  `OPENAI_API_KEY` y `NIRVANA_OPENAI_BASE_URL`/`OPENAI_BASE_URL` vía
+  `resolve_base_url`)
+- Tests con cliente HTTP falso, sin red (hecha; `tests/test_openai_compat.py`,
+  `tests/test_providers.py` y `tests/test_settings_provider_ui.py`)
+- Retirada del hack `groq + base_url` (hecha; `GroqChatModel` ya no acepta
+  `base_url` y `apply_config` reconstruye solo el LLM al cambiar proveedor)
 
 ## Fase 3 — Robustez frente a la red
 
@@ -100,7 +109,7 @@ Estado: [########  ] 85%
 1. ~~Spike de viabilidad de empaquetado (solo informe, 1–2 días).~~ (hecho)
 2. ~~Resolutor de rutas de modelos/voces por plataforma.~~ (hecha)
 3. ~~Cerrar Fase 1 con el valor calibrado visible en Ajustes.~~ (hecha)
-4. Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.
+4. ~~Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.~~ (hecha)
 5. Fase 3: reintentos pre-primer-token y cancelación independiente.
 6. Fase 4: descarga de modelos (manifiesto + descargador + UI) hecha;
    pendiente validación real de Inno Setup, `.deb` y CI en matriz (MIT,

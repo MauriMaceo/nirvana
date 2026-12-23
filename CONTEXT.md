@@ -8,7 +8,7 @@ la historia desde cero.
 > vive en `LEVELUP.md`. Actualiza este archivo cuando cambie una decisión
 > o una suposición importante.
 
-Última actualización: **2026-12-21**.
+Última actualización: **2026-12-23**.
 
 ---
 
@@ -350,40 +350,38 @@ return W
 
 | API / proveedor | Estado |
 | :--- | :--- |
-| Groq | ✅ Adaptador nativo |
-| OpenAI Chat Completions | ⚠️ No oficial; podría intentarse con `provider="groq"` + `base_url`, pero es frágil |
+| Groq | ✅ Adaptador nativo (`groq.py`) |
+| OpenAI Chat Completions / OpenAI-compatible | ✅ Adaptador `openai_compat.py` con `base_url` (D18) |
+| OpenRouter, DeepSeek, Mistral, Together, Fireworks | ✅ Vía OpenAI-compatible |
+| Ollama, vLLM, LM Studio | ✅ Vía OpenAI-compatible |
 | OpenAI Responses | ❌ Sin adaptador |
 | Anthropic Messages | ❌ Sin adaptador |
 | Google Gemini | ❌ Sin adaptador |
-| OpenRouter, DeepSeek, Mistral, Together, Fireworks | ⚠️ OpenAI-compatible, sin cablear |
-| Ollama, vLLM, LM Studio | ⚠️ OpenAI-compatible, sin cablear |
 | Azure OpenAI | ❌ Fuera de alcance (requiere api-key + api-version + deployment) |
 
 ### Qué falta
 
-1. Adaptador **OpenAI-compatible** (cubre la mayoría).
-2. Registro de proveedores (`provider → fábrica`, modelos, `base_url`,
-   variables de clave).
-3. UI multi-proveedor y campo `base_url`.
-4. Resolución de claves por proveedor.
-5. Reintentos con backoff para 429/5xx, timeouts y cancelación.
-6. Presupuesto de contexto por tokens, no solo por número de mensajes.
-7. Adaptadores específicos de Anthropic y Gemini si se necesitan.
+1. Reintentos con backoff para 429/5xx, timeouts configurables y cancelación
+   independiente del token.
+2. Presupuesto de contexto por tokens, no solo por número de mensajes.
+3. Adaptadores específicos de Anthropic y Gemini si se necesitan; Responses
+   API y Azure quedan fuera.
 
 ### Decisión recomendada
 
 Construir **un** adaptador OpenAI-compatible antes que tres adaptadores
-específicos. Después, añadir Anthropic/Gemini solo si hay demanda real.
-Evitar LiteLLM como dependencia principal salvo que el mantenimiento de
-adaptadores se vuelva caro: añade peso y menos control sobre streaming,
-errores y parámetros.
+específicos (aplicado en D18). Después, añadir Anthropic/Gemini solo si hay
+demanda real. Evitar LiteLLM como dependencia principal salvo que el
+mantenimiento de adaptadores se vuelva caro: añade peso y menos control sobre
+streaming, errores y parámetros.
 
-### Deuda aceptada: hack groq + base_url
+### Deuda retirada: hack groq + base_url
 
-`bootstrap.py:27-34` reenvía `base_url` al SDK Groq. Funciona para endpoints
-OpenAI-compatibles con `Authorization: Bearer` (OpenRouter, DeepSeek, Mistral,
-Together, Fireworks, Ollama, vLLM, LM Studio). No funciona para Azure.
-Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
+`bootstrap.py` reenviaba `base_url` al SDK Groq como apaño para endpoints
+OpenAI-compatibles. Se retiró al añadir `adapters/llm/openai_compat.py`
+(D18): ahora `provider="openai"` usa el SDK `openai` y `base_url`, y el
+adaptador Groq ya no acepta `base_url`. La deuda queda registrada para no
+reintroducir el atajo.
 
 ---
 
@@ -394,8 +392,9 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
 - **Sin reintentos para 429/5xx**: un 429 corta el turno; la UI muestra el
   error. Sí existe un reintento puntual en `groq.py` cuando falla
   `reasoning_effort`.
-- **Un solo proveedor**: no se puede probar OpenAI/Claude/Gemini desde
-  Ajustes.
+- **Proveedores**: Groq y OpenAI-compatible están cableados; Anthropic,
+  Gemini, Responses API y Azure siguen fuera. `api_key` puede persistirse en
+  `config.toml` (modo 0600) o resolverse del entorno por proveedor.
 - **Autocalibración integrada y visible**: el STT carga muestras, usa
   `doubt_seconds()` en el endpointing y persiste por lote y al cerrar; Ajustes
   muestra el valor calibrado en modo solo lectura.
@@ -416,8 +415,9 @@ Sin UI (correcto). Retirar cuando exista `adapters/llm/openai_compat.py`.
   Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
   pendiente todavía de una ejecución verde en runner real; `compileall` y
   lint siguen fuera de CI.
-- **Hack groq+base_url** sin fecha de retirada (ver §5).
-- **Cancelación depende de recibir token**: con red bloqueada dura hasta timeout=60 s.
+- **Cancelación depende de recibir token**: con red bloqueada dura hasta
+  timeout=60 s. `OpenAICompatChatModel` expone `request_cancel()` como hook
+  de Fase 3, pero no resuelve aún el bloqueo de red.
 - **`default_data_dir()`**: base de `models/`, `voices/` y del descargador
   de assets; las rutas de datos se resuelven con los helpers de `config.py`.
 - **Licencia**: MIT aplicada (`LICENSE`), `THIRD_PARTY.md` y
@@ -489,14 +489,36 @@ la variante small según el tema activo.
 
 El núcleo sigue sin importar SDKs de proveedor; cada SDK vive en
 `adapters/llm/<proveedor>.py` y el registro de `bootstrap.py` es
-`PROVIDERS` + una fábrica por entrada. Los specs de PyInstaller son
-agnósticos al proveedor: hoy incluyen `groq` porque es el único adaptador
-existente, y añadir OpenAI (o Anthropic/Gemini) al empaquetado es añadir
-un `hidden-import`/`collect-all` del SDK y reconstruir el instalador. Un
-binario congelado no puede instalar SDKs después: publicar un proveedor
-nuevo en destino exige rebuild del instalador. Nada de httpx, pydantic,
-anyio ni certifi se excluye del bundle; `uvloop` queda excluido (validado
-en el spike) y se re-evaluará si un proveedor lo necesita.
+`PROVIDER_FACTORIES` + `PROVIDERS` + `build_llm()`. Los specs de PyInstaller
+son agnósticos al proveedor: hoy incluyen `groq` y `openai`, y añadir
+Anthropic/Gemini al empaquetado es añadir un `hidden-import`/`collect-all`
+del SDK y reconstruir el instalador. Un binario congelado no puede instalar
+SDKs después: publicar un proveedor nuevo en destino exige rebuild del
+instalador. Nada de httpx, pydantic, anyio ni certifi se excluye del bundle;
+`uvloop` queda excluido (validado en el spike) y se re-evaluará si un
+proveedor lo necesita.
+
+### D18. Proveedores soportados: Groq nativo y OpenAI-compatible
+
+Groq conserva `adapters/llm/groq.py` con el SDK `groq` (streaming propio).
+El resto de APIs con formato Chat Completions usa
+`adapters/llm/openai_compat.py` con el SDK `openai` (`openai>=1.50,<2`) y
+`base_url` configurable: OpenAI, OpenRouter, DeepSeek, Mistral, Together,
+Fireworks, Ollama, vLLM y LM Studio. `base_url` se puede indicar en Ajustes o
+con `NIRVANA_OPENAI_BASE_URL`/`OPENAI_BASE_URL`; sin clave y con `base_url`
+local se pasa el marcador `not-needed` al SDK. `resolve_api_key` resuelve
+`NIRVANA_OPENAI_API_KEY`/`OPENAI_API_KEY` para `provider="openai"`.
+
+**Por qué:** un único adaptador cubre la mayoría de proveedores sin
+triplicar código; Groq mantiene su SDK nativo. Se retira el hack
+`groq + base_url`: `build_llm(provider, config)` elige la fábrica del
+registro y `apply_config` solo reconstruye el LLM al cambiar proveedor,
+modelo o `base_url`, conservando conversación, STT y TTS. La UI de Ajustes
+muestra selector Groq/OpenAI-compatible, modelo libre y `base_url` solo para
+OpenAI-compatible, con aviso no bloqueante si falta `base_url` o la clave de
+Groq. `OpenAICompatChatModel` replica auto-continuación, reintento sin
+`reasoning_effort` y errores del adaptador Groq; la cancelación independiente
+del token sigue en Fase 3 (solo se deja el hook `request_cancel()`).
 
 ---
 

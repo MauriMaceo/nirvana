@@ -128,6 +128,17 @@ def test_registro_proveedor_desconocido_falla_claro():
     assert "openai" in str(excinfo.value)
 
 
+def test_groq_no_acepta_ya_base_url_como_hack():
+    config = AppConfig(
+        llm=LLMSettings(
+            provider="groq",
+            base_url="http://localhost:11434/v1",
+        )
+    )
+    model = build_llm("groq", config)
+    assert not hasattr(model, "base_url")
+
+
 def test_cambiar_proveedor_en_caliente_conserva_conversacion_y_voz(
     tmp_path: Path,
 ):
