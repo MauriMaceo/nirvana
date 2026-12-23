@@ -11,7 +11,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator, Sequence
 
-from ...config import resolve_api_key, resolve_base_url
+from ...config import (
+    resolve_api_key,
+    resolve_base_url,
+    resolve_llm_connect_timeout,
+    resolve_llm_timeout,
+)
 from ...core.models import GenerationOptions, LLMSettings, Message
 from ...core.prompt import CONTINUATION_PROMPT
 from .retry import (
@@ -21,6 +26,7 @@ from .retry import (
     retry_delays_for,
     stream_with_retries,
 )
+from .timeouts import sdk_timeout
 
 
 class OpenAICompatChatModel:
@@ -35,7 +41,8 @@ class OpenAICompatChatModel:
         max_tokens: int = 600,
         max_continuations: int = 3,
         thinking: bool = False,
-        timeout: float = 60.0,
+        timeout: float | None = None,
+        connect_timeout: float | None = None,
     ) -> None:
         self.model = model
         self.api_key = api_key
@@ -43,7 +50,12 @@ class OpenAICompatChatModel:
         self.max_tokens = max_tokens
         self.max_continuations = max_continuations
         self.thinking = thinking
-        self.timeout = timeout
+        self.timeout = float(timeout) if timeout is not None else resolve_llm_timeout()
+        self.connect_timeout = (
+            float(connect_timeout)
+            if connect_timeout is not None
+            else resolve_llm_connect_timeout(self.timeout)
+        )
         self._client = None
         self._client_lock = threading.Lock()
         self._cancel_event = threading.Event()
@@ -92,7 +104,11 @@ class OpenAICompatChatModel:
                     )
             from openai import OpenAI
 
-            kwargs = {"api_key": key, "timeout": self.timeout, "max_retries": 0}
+            kwargs = {
+                "api_key": key,
+                "timeout": sdk_timeout(self.timeout, self.connect_timeout),
+                "max_retries": 0,
+            }
             if base_url:
                 kwargs["base_url"] = base_url
             self._client = OpenAI(**kwargs)

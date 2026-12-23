@@ -173,6 +173,46 @@ def resolve_base_url(settings: LLMSettings) -> str:
     return ""
 
 
+def _parse_positive_float(value: str) -> float | None:
+    if not value:
+        return None
+    try:
+        parsed = float(value)
+    except ValueError:
+        return None
+    if parsed <= 0 or parsed != parsed or parsed == float("inf"):
+        return None
+    return parsed
+
+
+def resolve_llm_timeout() -> float:
+    """Timeout de petición LLM (``NIRVANA_LLM_TIMEOUT``, 60 s por defecto)."""
+    load_environment()
+    parsed = _parse_positive_float(_env("NIRVANA_LLM_TIMEOUT"))
+    return parsed if parsed is not None else 60.0
+
+
+def resolve_llm_connect_timeout(default: float | None = None) -> float:
+    """Timeout de conexión (``NIRVANA_LLM_CONNECT_TIMEOUT``)."""
+    load_environment()
+    base = default if default is not None else resolve_llm_timeout()
+    parsed = _parse_positive_float(_env("NIRVANA_LLM_CONNECT_TIMEOUT"))
+    return parsed if parsed is not None else base
+
+
+def resolve_llm_context_tokens() -> int:
+    """Presupuesto de contexto en tokens (``NIRVANA_LLM_CONTEXT_TOKENS``)."""
+    load_environment()
+    value = _env("NIRVANA_LLM_CONTEXT_TOKENS")
+    if not value:
+        return 6000
+    try:
+        parsed = int(value)
+    except ValueError:
+        return 6000
+    return parsed if parsed > 0 else 6000
+
+
 @dataclass(frozen=True)
 class VoiceCatalog:
     """Catálogo de voces declarado en TOML."""

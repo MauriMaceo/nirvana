@@ -239,6 +239,9 @@ Todas usan el prefijo `NIRVANA_`.
 | `NIRVANA_OPENAI_BASE_URL` / `OPENAI_BASE_URL` | URL base de OpenAI-compatible |
 | `NIRVANA_MAX_TOKENS` | Tokens por llamada |
 | `NIRVANA_MAX_CONT` | Continuaciones máximas |
+| `NIRVANA_LLM_TIMEOUT` | Timeout de petición LLM en segundos (60 por defecto) |
+| `NIRVANA_LLM_CONNECT_TIMEOUT` | Timeout de conexión LLM en segundos (por defecto igual al de petición) |
+| `NIRVANA_LLM_CONTEXT_TOKENS` | Presupuesto de contexto por turno en tokens (6000 por defecto) |
 | `NIRVANA_STT_BACKEND` | `hibrido` (por defecto fuera de Windows), `vosk` (por defecto en Windows), `es` |
 | `NIRVANA_STT_SILENCIO` | Silencio de fin de turno (0.8 s) |
 | `NIRVANA_STT_PAUSA` | Espera extra si la frase queda a medias (1.5 s) |
