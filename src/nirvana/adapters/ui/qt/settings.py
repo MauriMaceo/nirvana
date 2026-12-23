@@ -31,9 +31,10 @@ from ....core.models import (
     LANGUAGE_LABELS,
     LANGUAGES,
     AppConfig,
+    LLMSettings,
     Voice,
 )
-from ....config import VoiceCatalog
+from ....config import VoiceCatalog, resolve_api_key, resolve_base_url
 
 
 class SettingsDialog(QDialog):
@@ -87,14 +88,14 @@ class SettingsDialog(QDialog):
         content_layout.addWidget(self._build_wake_group())
         content_layout.addWidget(self._build_appearance_group())
 
-        note = QLabel(
+        self._note_label = QLabel(
             "La configuración se guarda en un TOML local. La clave API "
             "queda en tu equipo con permisos restringidos; si la dejas "
-            "vacía se usa GROQ_API_KEY del entorno."
+            "vacía se usa la variable de entorno del proveedor."
         )
-        note.setObjectName("FieldHint")
-        note.setWordWrap(True)
-        content_layout.addWidget(note)
+        self._note_label.setObjectName("FieldHint")
+        self._note_label.setWordWrap(True)
+        content_layout.addWidget(self._note_label)
         content_layout.addStretch(1)
 
         scroll.setWidget(content)
@@ -150,22 +151,44 @@ class SettingsDialog(QDialog):
 
         self.provider_combo = QComboBox()
         self.provider_combo.addItem("Groq", "groq")
+        self.provider_combo.addItem("OpenAI-compatible", "openai")
+        self.provider_combo.currentIndexChanged.connect(
+            lambda _: self._update_provider_state()
+        )
         form.addRow("Proveedor", self.provider_combo)
 
         self.model_combo = QComboBox()
         self.model_combo.setEditable(True)
+        self.model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         from ....adapters.llm.groq import KNOWN_MODELS
 
         for model in KNOWN_MODELS:
             self.model_combo.addItem(model)
         form.addRow("Modelo", self.model_combo)
 
+        self.base_url_edit = QLineEdit()
+        self.base_url_edit.setPlaceholderText(
+            "http://localhost:11434/v1 (Ollama), "
+            "http://localhost:8000/v1 (vLLM)"
+        )
+        self.base_url_edit.textChanged.connect(
+            lambda _: self._update_provider_state()
+        )
+        form.addRow("URL base", self.base_url_edit)
+        self._base_url_label = form.labelForField(self.base_url_edit)
+
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key_edit.setPlaceholderText(
-            "Usar GROQ_API_KEY del entorno si se deja vacía"
+        self.api_key_edit.textChanged.connect(
+            lambda _: self._update_provider_state()
         )
         form.addRow("Clave API", self.api_key_edit)
+
+        self.provider_warning = QLabel()
+        self.provider_warning.setObjectName("FieldHint")
+        self.provider_warning.setWordWrap(True)
+        self.provider_warning.setVisible(False)
+        form.addRow("", self.provider_warning)
 
         return group
 
@@ -274,7 +297,9 @@ class SettingsDialog(QDialog):
 
         self._select_data(self.provider_combo, self._config.llm.provider)
         self.model_combo.setCurrentText(self._config.llm.model)
+        self.base_url_edit.setText(self._config.llm.base_url)
         self.api_key_edit.setText(self._config.llm.api_key)
+        self._update_provider_state()
 
         self.tts_check.setChecked(self._config.tts.enabled)
         self.wake_check.setChecked(self._config.wake.enabled)
@@ -283,6 +308,65 @@ class SettingsDialog(QDialog):
         self._select_data(self.theme_combo, self._config.ui.theme)
         self.font_spin.setValue(self._config.ui.font_size)
         self._update_pause_state()
+
+    def _update_provider_state(self) -> None:
+        if not hasattr(self, "base_url_edit"):
+            return
+        provider = str(self.provider_combo.currentData() or "groq")
+        openai_compat = provider == "openai"
+        self.base_url_edit.setVisible(openai_compat)
+        if self._base_url_label is not None:
+            self._base_url_label.setVisible(openai_compat)
+
+        if openai_compat:
+            self.model_combo.lineEdit().setPlaceholderText(
+                "gpt-4o-mini, llama3.1 (Ollama), modelo local…"
+            )
+            self.api_key_edit.setPlaceholderText(
+                "Opcional en servidores locales; "
+                "NIRVANA_OPENAI_API_KEY del entorno"
+            )
+            if hasattr(self, "_note_label"):
+                self._note_label.setText(
+                    "La configuración se guarda en un TOML local. La clave "
+                    "API puede vivir aquí (permisos 0600) o resolverse desde "
+                    "NIRVANA_OPENAI_API_KEY/OPENAI_API_KEY del entorno."
+                )
+        else:
+            self.model_combo.lineEdit().setPlaceholderText(
+                "qwen/qwen3.8-27b, llama-3.1-8b-instant"
+            )
+            self.api_key_edit.setPlaceholderText(
+                "Usar NIRVANA_GROQ_API_KEY o GROQ_API_KEY si se deja vacía"
+            )
+            if hasattr(self, "_note_label"):
+                self._note_label.setText(
+                    "La configuración se guarda en un TOML local. La clave "
+                    "API puede vivir aquí (permisos 0600) o resolverse desde "
+                    "NIRVANA_GROQ_API_KEY/GROQ_API_KEY del entorno."
+                )
+
+        settings = LLMSettings(
+            provider=provider,
+            model=self.model_combo.currentText(),
+            api_key=self.api_key_edit.text().strip(),
+            base_url=self.base_url_edit.text().strip(),
+        )
+        warning = ""
+        if openai_compat:
+            if not resolve_base_url(settings):
+                warning = (
+                    "OpenAI-compatible necesita una URL base (por ejemplo "
+                    "http://localhost:11434/v1 para Ollama). Puedes guardar "
+                    "igual; el chat avisará al usarlo."
+                )
+        elif not resolve_api_key(settings):
+            warning = (
+                "Falta la clave API de Groq. Puedes guardar igual y "
+                "añadirla más tarde."
+            )
+        self.provider_warning.setText(warning)
+        self.provider_warning.setVisible(bool(warning))
 
     def _update_pause_state(self) -> None:
         value = self._calibrated_pause_seconds
@@ -372,9 +456,13 @@ class SettingsDialog(QDialog):
         config.profile.language = str(self.language_combo.currentData() or "es")
         config.profile.gender = str(self.gender_combo.currentData() or "female")
         config.profile.voice_id = str(self.voice_combo.currentData() or "")
-        config.llm.provider = str(self.provider_combo.currentData() or "groq")
+        provider = str(self.provider_combo.currentData() or "groq")
+        config.llm.provider = provider
         config.llm.model = model
         config.llm.api_key = self.api_key_edit.text().strip()
+        config.llm.base_url = (
+            self.base_url_edit.text().strip() if provider == "openai" else ""
+        )
         config.tts.enabled = self.tts_check.isChecked()
         config.wake.enabled = self.wake_check.isChecked()
         config.wake.phrases = self.wake_phrases.text().strip()
