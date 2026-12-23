@@ -36,8 +36,13 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
   instalar; botón «Comprobar modelos» en Ajustes para reintentar.
 - **Icono de bandeja** para mostrar/ocultar, escuchar, activar el modo
   automático y salir.
+- **Empaquetado**: onedir PyInstaller y `.deb` para Linux; instalador
+  `Nirvana-Setup-<versión>.exe` con Inno Setup y onedir para Windows.
+  `build.yml` construye los artefactos por plataforma; T10 (push y ejecución
+  real en CI) y la validación manual en Ubuntu LTS y Windows 10/11 siguen
+  pendientes.
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
-- **203 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
+- **231 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
 Para las decisiones de diseño, el avance por fases y las reglas del
 proyecto, consulta:
@@ -69,31 +74,87 @@ En Windows, `sounddevice` instala PortAudio con sus wheels.
 
 ## 3. Instalación
 
-La instalación de referencia vive en `~/nirvana`, que es la carpeta que crea
-un clon nuevo del repositorio:
+Los artefactos empaquetados se construyen con `packaging/` y el workflow
+`.github/workflows/build.yml`: `.deb` y onedir para Linux, instalador Inno
+Setup `.exe` y onedir para Windows. Los binarios son autónomos (llevan
+Python, dependencias y código), pero **no** incluyen los modelos de voz
+(Vosk/NeMo) ni las voces Piper: se descargan en el primer arranque (ver
+«Primer arranque»). Esto mantiene los instaladores ligeros.
+
+> **Estado de validación:** los artefactos se construyen en CI; la
+> validación manual en Ubuntu LTS y Windows 10/11 está pendiente (T10). El
+> repositorio todavía no tiene remoto configurado, por lo que `build.yml`
+> aún no se ha ejecutado en un runner real.
+
+### Linux
+
+**Desde `.deb`**
+
+Instala el paquete generado en CI (`nirvana_<versión>_amd64.deb`) o
+construido en local con `./packaging/build_deb.sh`:
+
+```bash
+sudo dpkg -i nirvana_<versión>_amd64.deb
+```
+
+Instala el binario en `/opt/nirvana/Nirvana`, el enlace `/usr/bin/nirvana`,
+la entrada de escritorio y los iconos. Para quitar el paquete:
+
+```bash
+sudo dpkg -r nirvana
+```
+
+**Desde el onedir**
+
+Descomprime `Nirvana.zip` (artefacto de CI) o usa `dist/linux/Nirvana/` tras
+`./packaging/build_linux.sh`:
+
+```bash
+unzip Nirvana.zip -d ~/nirvana-onedir
+~/nirvana-onedir/Nirvana/Nirvana
+```
+
+**Desde código**
 
 ```bash
 git clone <url-del-repositorio> ~/nirvana
 cd ~/nirvana
-```
-
-### Linux
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-### Windows (PowerShell)
+### Windows
+
+**Desde el instalador `.exe`**
+
+Ejecuta `Nirvana-Setup-<versión>.exe` (Inno Setup; artefacto de CI o
+generado con `packaging\build_windows.ps1`). Instala en
+`C:\Program Files\Nirvana` por defecto, crea el acceso del menú Inicio y
+ofrece un acceso de escritorio opcional. La desinstalación elimina solo lo
+instalado y conserva `%APPDATA%\nirvana` y los modelos descargados.
+
+**Desde el onedir**
+
+Descomprime `Nirvana.zip` (artefacto de CI) o usa `dist\windows\Nirvana\`
+tras `packaging\build_windows.ps1`:
 
 ```powershell
+Expand-Archive Nirvana.zip -DestinationPath $env:USERPROFILE\nirvana-onedir
+& "$env:USERPROFILE\nirvana-onedir\Nirvana\Nirvana.exe"
+```
+
+**Desde código**
+
+```powershell
+git clone <url-del-repositorio> $env:USERPROFILE\nirvana
+cd $env:USERPROFILE\nirvana
 py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-### Instalación como paquete (recomendada para uso diario)
+### Instalación como paquete (uso diario desde código)
 
 ```bash
 python -m pip install -e .
@@ -117,20 +178,25 @@ propia ruta, así que funcionan aunque el clon no se llame `nirvana`:
 - `scripts/nirvana.desktop`: entrada del menú de Linux.
 - `scripts/nirvana.bat`: lanzador para Windows.
 
-### Datos descargados y primer arranque
+### Primer arranque
 
-En el primer arranque, si faltan los modelos o voces requeridos, Nirvana
-muestra un diálogo con la lista, tamaño y licencia de cada asset. «Descargar
-ahora» los descarga en segundo plano en
-`~/.local/share/nirvana/` (Linux) o `%LOCALAPPDATA%\nirvana\` (Windows),
-verifica tamaño y `sha256` y los instala de forma atómica. NeMo/sherpa es
-opcional y se elige con una casilla desmarcada. El manifiesto canónico es
+Al primer arranque, si faltan modelos o voces requeridos, Nirvana muestra un
+diálogo con la lista de assets, su tamaño y su licencia. La descarga se hace
+en segundo plano en `~/.local/share/nirvana/` (Linux) o
+`%LOCALAPPDATA%\nirvana\` (Windows), con verificación de tamaño y `sha256`
+antes de instalar cada archivo de forma atómica. El manifiesto canónico es
 `src/nirvana/data/assets.toml`.
 
-Si se elige «Más tarde», la app arranca igual: el micrófono queda
-deshabilitado con un aviso visible y el TTS usa la voz del sistema hasta
-completar la descarga. Se puede reintentar desde **Ajustes ⚙ → Comprobar
-modelos**.
+- Se descargan los modelos de Vosk (`small-es`) y las voces Piper requeridas;
+  NeMo/sherpa es opcional y aparece con una casilla desmarcada.
+- «Descargar ahora» inicia la descarga; «Más tarde» (posponer) deja arrancar
+  la app sin descargar: el micrófono queda deshabilitado con un aviso visible
+  y el TTS usa la voz del sistema hasta completar la descarga.
+- **Ajustes ⚙ → Comprobar modelos** reintenta la descarga de lo que falte y
+  vuelve a verificar lo ya presente.
+- En un `.deb` o instalador Windows los binarios y dependencias ya van
+  incluidos (no hace falta Python en el sistema destino), pero los modelos y
+  voces se descargan igualmente en este primer arranque.
 
 ---
 
@@ -426,8 +492,11 @@ acumulan todos los segmentos para no perder lo ya reconocido, y el recorte
 conserva las pausas internas. Si la transcripción de Vosk parece pobre para
 la duración del audio, se usa NeMo para evitar entender mal.
 
-La lógica de autocalibración ya existe en `core/pause.py`, pero todavía no
-está conectada al STT: la pausa efectiva sigue siendo fija. El detalle del diseño vive en
+La autocalibración está integrada en el STT local: una sonda inicial de
+0.25 s mide la pausa natural, se acumulan muestras (ventana 32, percentil 80,
+límite 1.2–1.8 s), el valor se persiste en el estado de la app y se aplica
+como `doubt_seconds()` en el endpointing. El valor calibrado se muestra en
+Ajustes en modo solo lectura. El detalle de diseño vive en
 [`CONTEXT.md`](CONTEXT.md); el avance por fases, en [`LEVELUP.md`](LEVELUP.md).
 
 ### Pausas al hablar
@@ -471,6 +540,8 @@ Cubren:
   cambio de proveedor en caliente.
 - Adaptador OpenAI-compatible y registro de proveedores con clientes falsos,
   sin red.
+- Reintentos D12, cancelación con read bloqueado, timeouts y presupuesto de
+  contexto por tokens, con clientes falsos y sin red.
 - Detección de la palabra de activación, segmentos Vosk y recorte de audio.
 - TTS: recorte de silencios y hueco entre frases.
 - Humo de la UI Qt en modo offscreen.
@@ -482,14 +553,24 @@ Cubren:
 - **Proveedores**: Groq y OpenAI-compatible están cableados. Anthropic,
   Gemini, la Responses API de OpenAI y Azure quedan fuera.
 - **Groq free tier**: 1000 OTPM. Con `max_tokens=600`, ~1.6 peticiones por
-  minuto. Si se excede, la UI muestra el error devuelto por la API.
-- **Sin reintentos**: los errores 429/5xx se muestran tal cual; no hay
-  backoff automático.
-- **Contexto por mensajes**: se limita por número de mensajes, no por tokens.
+  minuto. Si se excede, la UI muestra el error devuelto por la API; la
+  política D12 reintenta 429/5xx antes del primer token.
+- **Persistencia**: las conversaciones se pierden al cerrar la app; todavía
+  no hay almacenamiento en SQLite.
+- **Tokenización aproximada**: el presupuesto de contexto usa
+  `len(texto)//4 + 4` tokens por mensaje, sin tokenizer real; puede desviarse
+  en textos muy técnicos o idiomas concretos.
+- **Conversación automática (wake word)**: usa Vosk y consume CPU de forma
+  continua. Puede haber falsos positivos con palabras que suenen parecido al
+  nombre.
+- **Seguridad**: las claves API pueden guardarse en `config.toml` local
+  (modo 0600) o resolverse del entorno; no hay llavero del sistema (keyring).
+- **Empaquetado**: los artefactos `.deb`, instalador `.exe` y onedir se
+  construyen con `packaging/` y `build.yml`, pero la validación manual en
+  Ubuntu LTS y Windows 10/11 y la ejecución real de CI están pendientes
+  (T10); el repositorio no tiene remoto configurado.
 - **STT**: palabras de una sílaba siguen siendo ambiguas para cualquier ASR;
   el híbrido Vosk + NeMo reduce fallos, no los elimina.
-- **Conversación automática**: usa Vosk y consume CPU de forma continua.
-  Puede haber falsos positivos con palabras que suenen parecido al nombre.
 - **Bandeja en GNOME**: puede requerir la extensión *AppIndicator and
   KStatusNotifierItem Support*.
 - **Barge-in**: se activa al pulsar el micrófono o enviar otro mensaje; la

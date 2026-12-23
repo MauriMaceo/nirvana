@@ -1,7 +1,7 @@
 # LEVELUP — Nirvana
 
 Última actualización: 2026-12-23
-Commit de referencia: fe11883
+Commit de referencia: a2d99e7
 
 > Progreso del proyecto por fases. Las decisiones y su porqué viven en
 > `CONTEXT.md`; la instalación y el uso, en `README.md`.
@@ -77,7 +77,13 @@ Estado: [##########] 100%
 
 ## Fase 4 — Empaquetado multisistema (.exe + .deb)
 
-Estado: [########  ] 85%
+Estado: [######### ] 90%
+
+T11 (cierre documental) hecha. T10 sin ejecutar; validación en sistema
+destino pendiente: el repositorio no tiene remoto configurado (`git remote -v`
+vacío), así que `build.yml` todavía no se ha ejecutado en runners Linux ni
+Windows y falta probar `.deb` en Ubuntu LTS e instalador `.exe` en Windows
+10/11.
 
 - Lanzadores multiplataforma y entry point `nirvana` con package-data
   declarado (hecha)
@@ -108,7 +114,11 @@ Estado: [########  ] 85%
   (parcial: debian/ + build con fallback local; instalación real pendiente
   en T10)
 - CI en matriz Linux + Windows con artefactos por plataforma
-  (parcial: `build.yml` escrito; ejecución verde pendiente del runner real)
+  (parcial: `build.yml` escrito; ejecución verde pendiente del runner real
+  en T10)
+- Cierre documental (T11): README con instalación desde `.deb`/`.exe`/onedir/
+  código, primer arranque con diálogo de assets, limitaciones conocidas y
+  variables de entorno; LEVELUP y CONTEXT alineados (hecha)
 
 ## Próximos pasos
 
@@ -117,9 +127,14 @@ Estado: [########  ] 85%
 3. ~~Cerrar Fase 1 con el valor calibrado visible en Ajustes.~~ (hecha)
 4. ~~Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.~~ (hecha)
 5. ~~Fase 3: reintentos pre-primer-token y cancelación independiente.~~ (hecha)
-6. Fase 4: descarga de modelos (manifiesto + descargador + UI) hecha;
-   pendiente validación real de Inno Setup, `.deb` y CI en matriz (MIT,
-   `THIRD_PARTY.md`, specs, iconos y build local Linux ya hechos).
+6. **T10 — único pendiente de Fase 4**: añadir remoto (`git remote add
+   origin <url>`), hacer push de `main` y comprobar que
+   `.github/workflows/build.yml` pasa en `build-linux` y `build-windows`;
+   validar después el `.deb` en Ubuntu LTS y el instalador `.exe` en Windows
+   10/11. El repositorio no tiene remoto configurado, así que el push y la
+   ejecución real de CI están pendientes. T11 (cierre documental) ya está
+   hecha; la descarga de modelos, MIT, `THIRD_PARTY.md`, specs, iconos y
+   build local Linux también.
 
 ## Backlog
 
@@ -136,5 +151,7 @@ Estado: [########  ] 85%
 ## Riesgos abiertos
 
 - Wake word acoplada a Vosk (D11): se pierde si cambia el motor STT.
-- Cancelación con red bloqueada: espera de hasta 60 s.
-- CI parcial: solo pytest; sin compileall ni lint.
+- Empaquetado sin validar en destino: T10 pendiente de remoto, push y
+  ejecución real de `build.yml` en runners Linux/Windows.
+- CI parcial: solo pytest en `test.yml`; `compileall` y lint fuera del
+  workflow; `build.yml` todavía no se ha ejecutado.

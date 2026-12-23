@@ -361,11 +361,10 @@ return W
 
 ### Qué falta
 
-1. Reintentos con backoff para 429/5xx, timeouts configurables y cancelación
-   independiente del token.
-2. Presupuesto de contexto por tokens, no solo por número de mensajes.
-3. Adaptadores específicos de Anthropic y Gemini si se necesitan; Responses
-   API y Azure quedan fuera.
+- Adaptadores específicos de Anthropic y Gemini si se necesitan; Responses
+  API de OpenAI y Azure quedan fuera. Los reintentos D12, timeouts
+  configurables, cancelación independiente del token y presupuesto de
+  contexto por tokens ya están implementados (D19).
 
 ### Decisión recomendada
 
@@ -406,21 +405,19 @@ reintroducir el atajo.
 - **Wake word**: consume CPU continua y puede tener falsos positivos.
 - **Persistencia**: las conversaciones se pierden al cerrar.
 - **Empaquetado**: existen `debian/`, `packaging/linux/`, `packaging/win/`,
-  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. T3, T7 y T8
-  están hechos; siguen pendientes validación real en runners (T10) y cierre
-  documental (T11).
+  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. T3, T7, T8
+  y T11 (cierre documental) están hechos; sigue pendiente la validación real
+  en runners y sistemas destino (T10).
+- **T10 pendiente (CI escrito, no ejecutado)**: `.github/workflows/build.yml`
+  define los jobs `build-linux` y `build-windows`, pero el repositorio no
+  tiene remoto configurado (`git remote -v` vacío). Falta añadir el remoto,
+  empujar `main`, ejecutar la matriz y validar `.deb` en Ubuntu LTS e
+  instalador `.exe` en Windows 10/11.
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
 - **CI parcial**: `test.yml` ejecuta pytest; `build.yml` (T10) añade la matriz
   Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
   pendiente todavía de una ejecución verde en runner real; `compileall` y
   lint siguen fuera de CI.
-- **Reintentos y cancelación**: política D12 aplicada en ambos adaptadores
-  antes del primer token (429 1/2/4 s máx 3; 5xx 1/2 s máx 2; `Retry-After`
-  en segundos o fecha HTTP). `request_cancel()` cierra el stream activo y
-  desbloquea el read sin esperar token (D19).
-- **Timeouts configurables**: `NIRVANA_LLM_TIMEOUT` y
-  `NIRVANA_LLM_CONNECT_TIMEOUT` (60 s por defecto); el presupuesto de
-  contexto se ajusta con `NIRVANA_LLM_CONTEXT_TOKENS` (6000 por defecto).
 - **`default_data_dir()`**: base de `models/`, `voices/` y del descargador
   de assets; las rutas de datos se resuelven con los helpers de `config.py`.
 - **Licencia**: MIT aplicada (`LICENSE`), `THIRD_PARTY.md` y
