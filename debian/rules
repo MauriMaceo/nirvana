@@ -22,3 +22,7 @@ override_dh_auto_install:
 	done
 	install -D -m 0644 src/nirvana/data/icons/nirvana.svg \
 		debian/nirvana/usr/share/icons/hicolor/scalable/apps/nirvana.svg
+
+override_dh_strip:
+	#//Payload congelado por PyInstaller: no se procesa para dbgsym porque//
+	#//objcopy falla sobre libonnxruntime.so y el binario ya va autocontenido//
