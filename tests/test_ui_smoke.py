@@ -141,7 +141,7 @@ def qapp():
 
 def make_assistant(tmp_path: Path) -> Assistant:
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     config = AppConfig()
     return Assistant(
@@ -185,7 +185,7 @@ def test_main_window_builds_and_streams(qapp, tmp_path: Path):
 
 def test_new_message_interrupts_current_turn(qapp, tmp_path: Path):
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     config = AppConfig()
     assistant = Assistant(
@@ -230,7 +230,7 @@ def test_new_message_interrupts_current_turn(qapp, tmp_path: Path):
 
 def test_settings_dialog_filters_voices_by_gender(qapp):
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     dialog = SettingsDialog(
         AppConfig(profile=AssistantProfile(gender="male")), catalog
@@ -251,7 +251,7 @@ def test_settings_dialog_filters_voices_by_gender(qapp):
 def test_settings_dialog_shows_calibrated_pause(qapp, monkeypatch):
     monkeypatch.delenv("NIRVANA_STT_PAUSA", raising=False)
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     dialog = SettingsDialog(
         AppConfig(), catalog, calibrated_pause_seconds=1.42
@@ -272,7 +272,7 @@ def test_settings_dialog_shows_calibrated_pause(qapp, monkeypatch):
 def test_settings_dialog_shows_pause_placeholder(qapp, monkeypatch):
     monkeypatch.delenv("NIRVANA_STT_PAUSA", raising=False)
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     dialog = SettingsDialog(AppConfig(), catalog)
     labels = [label.text() for label in dialog.findChildren(QLabel)]
@@ -283,7 +283,7 @@ def test_settings_dialog_shows_pause_placeholder(qapp, monkeypatch):
 def test_settings_dialog_shows_pause_override_note(qapp, monkeypatch):
     monkeypatch.setenv("NIRVANA_STT_PAUSA", "1.35")
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     dialog = SettingsDialog(
         AppConfig(), catalog, calibrated_pause_seconds=1.35
@@ -300,7 +300,7 @@ def test_settings_dialog_shows_pause_override_note(qapp, monkeypatch):
 
 def test_settings_dialog_edits_auto_conversation(qapp):
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     config = AppConfig(
         wake=WakeSettings(enabled=True, phrases="oye nirvana, hey")
@@ -316,7 +316,7 @@ def test_settings_dialog_edits_auto_conversation(qapp):
 
 def test_wake_detection_starts_listening(qapp, tmp_path: Path):
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     config = AppConfig(wake=WakeSettings(enabled=True))
     stt = FakeSTT()
@@ -373,7 +373,7 @@ def test_theme_toggle_switches_and_persists(qapp, tmp_path: Path):
 
 def test_wake_in_background_does_not_show_window(qapp, tmp_path: Path):
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     config = AppConfig(wake=WakeSettings(enabled=True))
     stt = FakeSTT()
@@ -426,7 +426,7 @@ def test_close_hides_to_tray_even_without_wake(qapp, tmp_path: Path):
 
 def test_close_keeps_wake_running_in_background(qapp, tmp_path: Path):
     catalog = VoiceCatalog.from_file(
-        Path(__file__).parent.parent / "voices" / "catalog.toml"
+        Path(__file__).parent.parent / "src" / "nirvana" / "data" / "catalog.toml"
     )
     config = AppConfig(wake=WakeSettings(enabled=True))
     stt = FakeSTT()
