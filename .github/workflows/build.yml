@@ -98,7 +98,19 @@ jobs:
           rc=$?
           set -e
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
-            cat /tmp/nirvana_ci.log >&2; exit 1
+            echo "smoke instalado fallo rc=$rc" >&2
+            cat /tmp/nirvana_ci.log >&2 || true
+            df -h / /tmp /dev/shm >&2 || true
+            free -h >&2 || true
+            pgrep -af Nirvana >&2 || true
+            diff -rq dist/linux/Nirvana /opt/nirvana >&2 | head -30 || true
+            echo "--- directo sin LD_LIBRARY_PATH ---" >&2
+            env -u LD_LIBRARY_PATH QT_QPA_PLATFORM=offscreen timeout 5 /opt/nirvana/Nirvana --no-voice --config /tmp/smoke.toml >&2 || true
+            echo "--- directo con LD_LIBRARY_PATH ---" >&2
+            QT_QPA_PLATFORM=offscreen timeout 5 /opt/nirvana/Nirvana --no-voice --config /tmp/smoke.toml >&2 || true
+            echo "--- core ---" >&2
+            ls -la core* /tmp/core* 2>/dev/null >&2 || true
+            exit 1
           fi
           sudo dpkg -r nirvana
           test ! -e /opt/nirvana
