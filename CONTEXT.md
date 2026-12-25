@@ -397,27 +397,34 @@ reintroducir el atajo.
   `doubt_seconds()` en el endpointing y persiste por lote y al cerrar; Ajustes
   muestra el valor calibrado en modo solo lectura.
 - **Rutas de modelos y voces**: ya resueltas por plataforma en `config.py`
-  (entorno → `data_dir` → repo solo en desarrollo; ver D9). Queda pendiente
-  verificar los binarios congelados en runners reales (T10).
+  (entorno → `data_dir` → repo solo en desarrollo; ver D9). Verificadas en
+  binarios congelados de CI (T10), incluidas la sonda de motores Windows y la
+  instalación/arranque del `.deb`.
 - **TTS**: el hueco de 80 ms es global; no se adapta a puntuación ni a
   prosodia.
 - **STT**: palabras de una sílaba y ruido de fondo siguen siendo difíciles.
 - **Wake word**: consume CPU continua y puede tener falsos positivos.
 - **Persistencia**: las conversaciones se pierden al cerrar.
 - **Empaquetado**: existen `debian/`, `packaging/linux/`, `packaging/win/`,
-  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. T3, T7, T8
-  y T11 (cierre documental) están hechos; sigue pendiente la validación real
-  en runners y sistemas destino (T10).
-- **T10 pendiente (CI escrito, no ejecutado)**: `.github/workflows/build.yml`
-  define los jobs `build-linux` y `build-windows`, pero el repositorio no
-  tiene remoto configurado (`git remote -v` vacío). Falta añadir el remoto,
-  empujar `main`, ejecutar la matriz y validar `.deb` en Ubuntu LTS e
-  instalador `.exe` en Windows 10/11.
+  `nirvana.iss`, scripts de build, `build.yml` y un `.deb` local. T3, T7, T8,
+  T9, T10 y T11 están hechos; CI construye artefactos Linux/Windows y valida
+  instalación, smoke offscreen y sonda de motores. La prueba interactiva con
+  audio real y escritorio Windows 10/11/Ubuntu no está automatizada; se
+  recomienda como comprobación manual previa a publicación.
+- **T10 completada (CI verde)**: `test.yml` y `build.yml` pasan en GitHub
+  Actions (run `51736433878`, commit `9584031`). En Linux se instala el
+  `.deb`, se comprueban metadatos/contenido/iconos, arranca `--no-voice`
+  offscreen y se desinstala sin restos; en Windows se compila onedir +
+  instalador, pasan smoke, engine probe y la instalación/desinstalación
+  silenciosa. El paquete declara dependencias explícitas y omite
+  `dh_makeshlibs`/`dh_shlibdeps`/`dh_dwz`/`dh_strip` sobre el payload
+  congelado (ver `debian/README.md`).
 - **Seguridad**: claves en TOML local o entorno; no hay keyring.
-- **CI parcial**: `test.yml` ejecuta pytest; `build.yml` (T10) añade la matriz
-  Linux/Windows con builds, sonda de DLLs e instalación del `.deb`,
-  pendiente todavía de una ejecución verde en runner real; `compileall` y
-  lint siguen fuera de CI.
+- **CI**: `test.yml` ejecuta pytest con dependencias Qt del sistema;
+  `build.yml` añade la matriz Linux/Windows con builds, artefactos, sonda de
+  DLLs e instalación/desinstalación. `compileall` y lint siguen fuera de CI
+  (salvo `lintian` informativo en Linux). Las actions `@v4`/`@v5` emiten
+  avisos de deprecación de Node.js 20 sin bloquear el workflow.
 - **`default_data_dir()`**: base de `models/`, `voices/` y del descargador
   de assets; las rutas de datos se resuelven con los helpers de `config.py`.
 - **Licencia**: MIT aplicada (`LICENSE`), `THIRD_PARTY.md` y
@@ -426,8 +433,9 @@ reintroducir el atajo.
 ### Spike de empaquetado (Fase 4, T1, 2026-12-21)
 
 Ejecutado en Linux con la pila real (Python 3.13, PyInstaller 6.22.3) y
-estimado en Windows por tamaño de wheels `win_amd64` (sin ejecución: no hay
-runner Windows en el entorno del spike; T5/T10 debe validar la ejecución).
+estimado en Windows por tamaño de wheels `win_amd64` (sin ejecución en el
+spike; T10 validó después el runner Windows con smoke, engine probe e
+instalación silenciosa).
 
 Resultados Linux (onedir):
 

@@ -1,7 +1,7 @@
 # Empaquetado Windows (T6)
 
 Guía operativa del instalador. La compilación real ocurre en una máquina
-Windows (local o runner de T10); desde Linux solo se mantiene este material.
+Windows (local o runner de CI); desde Linux solo se mantiene este material.
 
 ## Construcción
 
@@ -23,8 +23,7 @@ Windows (local o runner de T10); desde Linux solo se mantiene este material.
   `packaging/icons/generated/nirvana.ico`; el ejecutable lleva el mismo ICO
   embebido por el spec de PyInstaller.
 - Sin NeMo ni Vosk small-es dentro: los modelos se descargan por manifiesto
-  en el primer arranque (pendiente de T7; hasta entonces la app arranca con
-  STT deshabilitado y aviso en la UI).
+  en el primer arranque (T7).
 - Desinstalación: elimina únicamente lo instalado; preserva
   `%APPDATA%\nirvana`, su configuración y los datos descargados.
 
@@ -43,8 +42,8 @@ Windows (local o runner de T10); desde Linux solo se mantiene este material.
    con un `config.toml` mínimo; el proceso debe permanecer vivo hasta
    cortarlo manualmente.
 5. Comprobar en `{app}` la ausencia de `uvloop*` y que existe
-   `_internal\sherpa_onnx\lib\onnxruntime.dll` (y solo esa copia si T10
-   valida la retirada de la raíz).
+   `_internal\sherpa_onnx\lib\onnxruntime.dll` sin copia duplicada en la
+   raíz de `_internal`.
 6. Desinstalar desde "Aplicaciones y características": sin errores; no queda
    `{app}` ni entrada de menú/escritorio; `%APPDATA%\nirvana` sigue
    existiendo con su configuración y modelos descargados.

@@ -38,9 +38,8 @@ repositorio, el paquete Python y el comando de terminal usan `nirvana`.
   automático y salir.
 - **Empaquetado**: onedir PyInstaller y `.deb` para Linux; instalador
   `Nirvana-Setup-<versión>.exe` con Inno Setup y onedir para Windows.
-  `build.yml` construye los artefactos por plataforma; T10 (push y ejecución
-  real en CI) y la validación manual en Ubuntu LTS y Windows 10/11 siguen
-  pendientes.
+  `build.yml` construye, instala/arranca en smoke offscreen y publica los
+  artefactos por plataforma en CI (Linux y Windows).
 - **Renderizado de Markdown y LaTeX → Unicode** en el chat.
 - **231 tests** del núcleo, adaptadores y UI en modo offscreen, también en CI.
 
@@ -81,10 +80,13 @@ Python, dependencias y código), pero **no** incluyen los modelos de voz
 (Vosk/NeMo) ni las voces Piper: se descargan en el primer arranque (ver
 «Primer arranque»). Esto mantiene los instaladores ligeros.
 
-> **Estado de validación:** los artefactos se construyen en CI; la
-> validación manual en Ubuntu LTS y Windows 10/11 está pendiente (T10). El
-> repositorio todavía no tiene remoto configurado, por lo que `build.yml`
-> aún no se ha ejecutado en un runner real.
+> **Estado de validación:** `test.yml` y `build.yml` pasan en GitHub
+> Actions. En Linux CI instala el `.deb`, comprueba metadatos, contenido e
+> iconos, arranca la app `--no-voice` en offscreen y la desinstala sin
+> restos. En Windows CI compila onedir + instalador, ejecuta smoke, sonda de
+> motores e instalación/desinstalación silenciosa. La prueba interactiva con
+> micrófono/altavoces y escritorio real (Ubuntu y Windows 10/11) no está
+> automatizada; se recomienda hacerla antes de una publicación pública.
 
 ### Linux
 
@@ -566,9 +568,10 @@ Cubren:
 - **Seguridad**: las claves API pueden guardarse en `config.toml` local
   (modo 0600) o resolverse del entorno; no hay llavero del sistema (keyring).
 - **Empaquetado**: los artefactos `.deb`, instalador `.exe` y onedir se
-  construyen con `packaging/` y `build.yml`, pero la validación manual en
-  Ubuntu LTS y Windows 10/11 y la ejecución real de CI están pendientes
-  (T10); el repositorio no tiene remoto configurado.
+  construyen y validan automáticamente en CI (instalación, smoke offscreen,
+  sonda de motores y desinstalación). Queda recomendada una comprobación
+  manual interactiva con micrófono/altavoces reales en Ubuntu y Windows
+  10/11 antes de publicar.
 - **STT**: palabras de una sílaba siguen siendo ambiguas para cualquier ASR;
   el híbrido Vosk + NeMo reduce fallos, no los elimina.
 - **Bandeja en GNOME**: puede requerir la extensión *AppIndicator and

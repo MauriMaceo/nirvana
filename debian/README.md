@@ -15,7 +15,7 @@
 - **Build-Depends debhelper-compat (= 13)** para la ruta de build completa.
   El script local usa esa ruta cuando `dh` está disponible y un fallback con
   `dpkg-deb --build` cuando no lo está; el fallback es solo para
-  verificación local y el artefacto de CI/T10 sale siempre de
+  verificación local y el artefacto de CI sale siempre de
   `dpkg-buildpackage`.
 - **Dependencias explícitas**: el payload congela sus bibliotecas privadas
   en `/opt/nirvana`, así que `dh_makeshlibs`/`dh_shlibdeps` se desactivan y
@@ -33,7 +33,7 @@
 - **`/opt/nirvana` es una desviación aceptada de Debian Policy**
   (ruta no estándar): se mantiene porque el paquete es personal, de
   payload congelado autocontenido, y no está pensado para el archivo de
-  Debian. En T10, `lintian` corre **solo informativo** (`--info`, sin
+  Debian. En CI, `lintian` corre **solo informativo** (`--info`, sin
   umbral de fallo) para dejar constancia de los avisos sin bloquear el
   merge; revisarlos antes de cualquier publicación pública.
 
@@ -56,4 +56,6 @@ dpkg-deb -c dist/linux/nirvana_0.1.0-1_amd64.deb | less
 ```
 
 La instalación real (`dpkg -i`, arranque `--no-voice` offscreen,
-`dpkg -r`, restos) se ejecuta en Ubuntu 24.04 LTS en T10.
+`dpkg -r`, restos) se valida en CI (`build.yml`) sobre el runner Ubuntu LTS;
+la prueba interactiva con audio/escritorio real queda recomendada antes de
+publicar.

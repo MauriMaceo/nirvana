@@ -1,7 +1,7 @@
 # LEVELUP — Nirvana
 
-Última actualización: 2026-12-23
-Commit de referencia: a2d99e7
+Última actualización: 2026-12-25
+Commit de referencia: 9584031
 
 > Progreso del proyecto por fases. Las decisiones y su porqué viven en
 > `CONTEXT.md`; la instalación y el uso, en `README.md`.
@@ -77,13 +77,15 @@ Estado: [##########] 100%
 
 ## Fase 4 — Empaquetado multisistema (.exe + .deb)
 
-Estado: [######### ] 90%
+Estado: [##########] 100%
 
-T11 (cierre documental) hecha. T10 sin ejecutar; validación en sistema
-destino pendiente: el repositorio no tiene remoto configurado (`git remote -v`
-vacío), así que `build.yml` todavía no se ha ejecutado en runners Linux ni
-Windows y falta probar `.deb` en Ubuntu LTS e instalador `.exe` en Windows
-10/11.
+T10 cerrada: `build.yml` y `test.yml` pasan en GitHub Actions (run
+`51736433878`, commit `9584031`) con jobs de tests, Linux y Windows. La
+validación automática cubre construcción, smoke offscreen `--no-voice`,
+sonda de motores, instalación/desinstalación silenciosa en Windows e
+instalación/arranque/retirada del `.deb` en Linux. No automatiza una prueba
+interactiva con micrófono/altavoces reales en un escritorio Windows 10/11 o
+Ubuntu; esa comprobación manual sigue recomendada antes de publicar.
 
 - Lanzadores multiplataforma y entry point `nirvana` con package-data
   declarado (hecha)
@@ -109,13 +111,14 @@ Windows y falta probar `.deb` en Ubuntu LTS e instalador `.exe` en Windows
 - Retirada de los modelos Parakeet sin uso del repositorio (hecha; carpetas
   en `models/` ignoradas por Git y eliminadas del árbol local)
 - Instalador Windows: PyInstaller onedir + Inno Setup
-  (parcial: .iss y specs listos; compilación y smoke pendientes en T10)
+  (hecha; compilación, smoke, sonda de motores e instalación/desinstalación
+  silenciosa verificadas en CI)
 - Paquete `.deb` para Linux con entrada de escritorio
-  (parcial: debian/ + build con fallback local; instalación real pendiente
-  en T10)
+  (hecha; build con debhelper completo, metadatos/contenido, instalación,
+  arranque offscreen y retirada verificados en CI)
 - CI en matriz Linux + Windows con artefactos por plataforma
-  (parcial: `build.yml` escrito; ejecución verde pendiente del runner real
-  en T10)
+  (hecha; `test.yml` y `build.yml` verdes, artefactos `.deb`, `.zip` y
+  `Nirvana-Setup-*.exe` subidos)
 - Cierre documental (T11): README con instalación desde `.deb`/`.exe`/onedir/
   código, primer arranque con diálogo de assets, limitaciones conocidas y
   variables de entorno; LEVELUP y CONTEXT alineados (hecha)
@@ -127,14 +130,11 @@ Windows y falta probar `.deb` en Ubuntu LTS e instalador `.exe` en Windows
 3. ~~Cerrar Fase 1 con el valor calibrado visible en Ajustes.~~ (hecha)
 4. ~~Fase 2: adaptador OpenAI-compatible, registro de proveedores y UI.~~ (hecha)
 5. ~~Fase 3: reintentos pre-primer-token y cancelación independiente.~~ (hecha)
-6. **T10 — único pendiente de Fase 4**: añadir remoto (`git remote add
-   origin <url>`), hacer push de `main` y comprobar que
-   `.github/workflows/build.yml` pasa en `build-linux` y `build-windows`;
-   validar después el `.deb` en Ubuntu LTS y el instalador `.exe` en Windows
-   10/11. El repositorio no tiene remoto configurado, así que el push y la
-   ejecución real de CI están pendientes. T11 (cierre documental) ya está
-   hecha; la descarga de modelos, MIT, `THIRD_PARTY.md`, specs, iconos y
-   build local Linux también.
+6. ~~T10 — CI en runners Linux/Windows y validación de artefactos.~~ (hecha;
+   `build.yml` verde en Linux y Windows, con `.deb` instalado/ejecutado y
+   retirado, instalador `.exe` instalado/desinstalado y artefactos subidos).
+   Queda como comprobación manual recomendada la prueba interactiva con
+   audio real en escritorio Ubuntu y Windows 10/11.
 
 ## Backlog
 
@@ -151,7 +151,10 @@ Windows y falta probar `.deb` en Ubuntu LTS e instalador `.exe` en Windows
 ## Riesgos abiertos
 
 - Wake word acoplada a Vosk (D11): se pierde si cambia el motor STT.
-- Empaquetado sin validar en destino: T10 pendiente de remoto, push y
-  ejecución real de `build.yml` en runners Linux/Windows.
-- CI parcial: solo pytest en `test.yml`; `compileall` y lint fuera del
-  workflow; `build.yml` todavía no se ha ejecutado.
+- Validación manual de escritorio: CI ejecuta smokes offscreen `--no-voice`,
+  instalación/desinstalación y sonda de motores, pero no prueba micrófono,
+  altavoces, bandeja ni interacción real en Windows 10/11 o Ubuntu; se
+  recomienda esa pasada antes de una publicación pública.
+- CI parcial: `test.yml` ejecuta pytest y `build.yml` construye/instala en
+  Linux y Windows; `compileall` y lint siguen fuera de CI (en Linux,
+  `lintian` corre solo informativo).
