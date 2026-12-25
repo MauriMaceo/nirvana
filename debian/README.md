@@ -22,6 +22,10 @@
   `debian/control` declara solo las bibliotecas externas reales (glibc,
   EGL/GL, DRM, Wayland, XCB, libstdc++ y libgcc). Evita autoconsultas
   inválidas del tipo `libkrb5support0 (= 0.1.0-1)`.
+- **Sin post-proceso de ELF**: `dh_dwz` y `dh_strip` se desactivan sobre
+  el payload congelado. Sin `.debug_info`, `dwz` 0.16 reescribe los ELF y
+  provoca `SIGBUS` al arrancar la app instalada; `objcopy` además falla en
+  `libonnxruntime.so`.
 - **Maintainer placeholder** `mauri@example.invalid`: **pendiente de
   resolver antes de publicar**; sustituir en `debian/control`,
   `debian/changelog` y en el `Maintainer` del fallback de
