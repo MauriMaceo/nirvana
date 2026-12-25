@@ -26,3 +26,9 @@ override_dh_auto_install:
 override_dh_strip:
 	#//Payload congelado por PyInstaller: no se procesa para dbgsym porque//
 	#//objcopy falla sobre libonnxruntime.so y el binario ya va autocontenido//
+
+override_dh_makeshlibs:
+	#//Las bibliotecas del payload viven en /opt/nirvana: no son shlibs publicas//
+
+override_dh_shlibdeps:
+	#//Dependencias explicitas en debian/control; no se escanea el payload//

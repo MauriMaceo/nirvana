@@ -63,6 +63,15 @@ jobs:
           echo "Depends: $DEPENDS"
           test -n "$DEPENDS"
           case "$DEPENDS" in *'${'*) echo "Depends sin expandir" >&2; exit 1;; esac
+          case "$DEPENDS" in *'nirvana'*) echo "Depends con autoconsulta" >&2; exit 1;; esac
+          case ",$DEPENDS," in
+            *,libc6,*) ;;
+            *) echo "Depends sin libc6" >&2; exit 1;;
+          esac
+          case ",$DEPENDS," in
+            *,libegl1,*) ;;
+            *) echo "Depends sin libegl1" >&2; exit 1;;
+          esac
       - name: Verify deb contents
         run: |
           set -eu

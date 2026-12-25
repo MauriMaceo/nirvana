@@ -62,7 +62,7 @@ else
     printf 'Version: %s\n' "$VERSION"
     printf 'Architecture: amd64\n'
     printf 'Maintainer: %s\n' "$MAINT"
-    printf 'Depends: libc6, libstdc++6, libgcc-s1\n'
+    printf 'Depends: libc6, libegl1, libgl1, libdrm2, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxcb1, libstdc++6, libgcc-s1\n'
     printf 'Section: sound\n'
     printf 'Priority: optional\n'
     awk '/^Description:/,0' "$ROOT/debian/control"

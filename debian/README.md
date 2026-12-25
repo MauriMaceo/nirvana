@@ -14,10 +14,14 @@
   conserva su entorno intacto.
 - **Build-Depends debhelper-compat (= 13)** para la ruta de build completa.
   El script local usa esa ruta cuando `dh` está disponible y un fallback con
-  `dpkg-deb --build` cuando no lo está (sin substvars; sustituye
-  `${shlibs:Depends}`/`${misc:Depends}` por las dependencias base del
-  binario congelado). El fallback es solo para verificación local; el arte
-  ofacto de CI/T10 debe salir siempre de `dpkg-buildpackage`.
+  `dpkg-deb --build` cuando no lo está; el fallback es solo para
+  verificación local y el artefacto de CI/T10 sale siempre de
+  `dpkg-buildpackage`.
+- **Dependencias explícitas**: el payload congela sus bibliotecas privadas
+  en `/opt/nirvana`, así que `dh_makeshlibs`/`dh_shlibdeps` se desactivan y
+  `debian/control` declara solo las bibliotecas externas reales (glibc,
+  EGL/GL, DRM, Wayland, XCB, libstdc++ y libgcc). Evita autoconsultas
+  inválidas del tipo `libkrb5support0 (= 0.1.0-1)`.
 - **Maintainer placeholder** `mauri@example.invalid`: **pendiente de
   resolver antes de publicar**; sustituir en `debian/control`,
   `debian/changelog` y en el `Maintainer` del fallback de

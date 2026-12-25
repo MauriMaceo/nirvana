@@ -8,7 +8,7 @@ Homepage: https://example.invalid/nirvana
 
 Package: nirvana
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: libc6, libegl1, libgl1, libdrm2, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxcb1, libstdc++6, libgcc-s1, ${misc:Depends}
 Description: chat por voz con LLM en la nube (Vosk+Piper+Groq)
  Nirvana es un asistente conversacional de escritorio: reconoce la voz con
  Vosk/NeMo de forma local, responde mediante un proveedor de LLM (Groq por
